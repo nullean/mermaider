@@ -10,7 +10,7 @@
       "rollForward": false
     },
     "assembly-differ": {
-      "version": "1.2.0",
+      "version": "1.3.0",
       "commands": [
         "assembly-differ"
       ],
@@ -24,14 +24,14 @@
       "rollForward": false
     },
     "curb-cli": {
-      "version": "0.15.1",
+      "version": "0.16.1",
       "commands": [
         "curb"
       ],
       "rollForward": false
     },
     "nullean.snapshots.cli": {
-      "version": "0.18.0",
+      "version": "0.18.1",
       "commands": [
         "snap"
       ],
