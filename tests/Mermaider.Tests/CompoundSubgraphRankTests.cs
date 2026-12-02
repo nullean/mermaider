@@ -1,17 +1,21 @@
 using System.Globalization;
 using System.Xml.Linq;
 using AwesomeAssertions;
+using Mermaider.Models;
 
 namespace Mermaider.Tests;
 
 /// <summary>
-/// Vertical order of flowchart nodes inside nested subgraphs, checked against the rows mermaid-cli 12.2.0 (mermaid.js)
-/// computes for the same graph. The fixture is an anonymised copy of a real diagram with the same
-/// structure: 21 nodes, 24 edges, 8 subgraphs (3 top-level, 5 nested), 19 edges that cross a subgraph border.
+/// Flowchart nodes inside nested subgraphs with <c>layout: dagre</c>, checked against what mermaid-cli 12.3.0 (mermaid.js) draws
+/// with the same option. The fixture is an anonymised copy of a real diagram with the same structure: 21 nodes, 24 edges,
+/// 8 subgraphs (3 top-level, 5 nested), 19 edges that cross a subgraph border. Without the option the default layout must not
+/// change.
 /// </summary>
 public class CompoundSubgraphRankTests
 {
 	private static readonly XNamespace Svg = "http://www.w3.org/2000/svg";
+
+	private const string DagreFrontmatter = "---\nconfig:\n  layout: dagre\n---\n";
 
 	private const string Fixture =
 		"""
@@ -89,79 +93,178 @@ public class CompoundSubgraphRankTests
 		""";
 
 	/// <summary>
-	/// Ordinal layers from mermaid-cli 12.2.0 (mermaid.js) for <see cref="Fixture"/>: nodes on the same row share a layer,
-	/// and a lower number is higher on the page.
+	/// Ordinal layers from mermaid-cli 12.3.0 with <c>layout: dagre</c> for <see cref="Fixture"/>: nodes on the same row share a
+	/// layer, and a lower number is higher on the page.
 	/// </summary>
-	private static readonly IReadOnlyDictionary<string, int> MermaidJsLayer = new Dictionary<string, int>
+	private static readonly IReadOnlyDictionary<string, int> DagreLayer = new Dictionary<string, int>
 	{
 		["APP_X"] = 0,
-		["APP_Y"] = 0,
-		["APP_Z"] = 0,
-		["APP_W"] = 0,
-		["RPT_1"] = 0,
-		["RPT_2"] = 0,
 		["T1"] = 1,
 		["T2"] = 1,
 		["T3"] = 1,
 		["S1"] = 2,
+		["APP_Y"] = 2,
 		["P1"] = 3,
 		["P2"] = 3,
 		["S2"] = 4,
 		["TW1"] = 5,
 		["TW2"] = 5,
+		["APP_Z"] = 5,
 		["PW1"] = 6,
+		["RPT_1"] = 6,
 		["E1"] = 7,
 		["E2"] = 7,
 		["E3"] = 7,
 		["E4"] = 7,
 		["SW"] = 8,
+		["RPT_2"] = 8,
+		["APP_W"] = 9,
 	};
 
 	private static readonly string[] AppNodes = ["APP_X", "APP_Y", "APP_Z", "APP_W", "RPT_1", "RPT_2"];
 
 	[Test]
-	public void Nodes_are_ordered_vertically_as_mermaid_js_orders_them()
+	public void Nodes_are_ordered_vertically_as_mermaid_js_dagre_orders_them()
 	{
-		var centres = NodeCentres(MermaidRenderer.RenderSvg(Fixture));
+		var boxes = NodeBoxes(MermaidRenderer.RenderSvg(DagreFrontmatter + Fixture));
 
 		var violations = new List<string>();
-		foreach (var upper in MermaidJsLayer.Keys)
+		foreach (var upper in DagreLayer.Keys)
 		{
-			foreach (var lower in MermaidJsLayer.Keys)
+			foreach (var lower in DagreLayer.Keys)
 			{
-				if (MermaidJsLayer[upper] < MermaidJsLayer[lower] && centres[upper] >= centres[lower])
+				if (DagreLayer[upper] < DagreLayer[lower] && boxes[upper].CentreY >= boxes[lower].CentreY)
 				{
 					violations.Add($"{upper} should be above {lower}");
 				}
 			}
 		}
 
-		violations.Count.Should().Be(0, $"mermaid-cli places each layer above the next ones; inverted pairs: {string.Join("; ", violations)}");
+		violations.Count.Should().Be(0, $"mermaid's dagre layout places each layer above the next ones; inverted pairs: {string.Join("; ", violations)}");
 	}
 
 	[Test]
-	public void Application_nodes_share_one_row()
+	public void Application_nodes_stand_in_a_column_beside_the_servers()
 	{
-		var centres = NodeCentres(MermaidRenderer.RenderSvg(Fixture));
+		var boxes = NodeBoxes(MermaidRenderer.RenderSvg(DagreFrontmatter + Fixture));
+		var apps = AppNodes.Select(id => boxes[id]).ToList();
+		var servers = boxes.Where(kv => !AppNodes.Contains(kv.Key)).Select(kv => kv.Value).ToList();
 
-		var rows = AppNodes.Select(id => Math.Round(centres[id])).Distinct().Count();
+		var left = apps.Max(b => b.Right) <= servers.Min(b => b.Left);
+		var right = apps.Min(b => b.Left) >= servers.Max(b => b.Right);
 
-		rows.Should().Be(1, "mermaid-cli places all six application nodes on one row");
+		(left || right).Should().BeTrue("mermaid's dagre layout keeps the Applications subgraph as a column on one side of both servers");
 	}
 
-	/// <summary>Vertical centre of each node, by <c>data-id</c>, from the first rectangle of its group.</summary>
-	private static Dictionary<string, double> NodeCentres(string svg)
+	/// <summary>Vertical centre of each layer of <see cref="DagreLayer"/> in mermaid-cli 12.3.0 with <c>layout: dagre</c>, in px.</summary>
+	private static readonly double[] DagreLayerY = [66, 275, 464, 601, 748, 1018, 1177, 1386, 1574, 1740];
+
+	/// <summary>Subgraphs of <see cref="Fixture"/> that share a parent (the first set is the top level).</summary>
+	private static readonly string[][] SiblingSubgraphs = [["SRV_A", "SRV_B", "APPS"], ["SCH_A1", "SCH_B1"], ["SCH_A2", "SCH_C2", "SCH_B2"]];
+
+	[Test]
+	public void Sibling_subgraphs_do_not_overlap_with_dagre()
+	{
+		var boxes = SubgraphBoxes(MermaidRenderer.RenderSvg(DagreFrontmatter + Fixture));
+
+		var overlaps = new List<string>();
+		foreach (var set in SiblingSubgraphs)
+		{
+			for (var i = 0; i < set.Length; i++)
+			{
+				for (var j = i + 1; j < set.Length; j++)
+				{
+					var a = boxes[set[i]];
+					var b = boxes[set[j]];
+					var width = Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left);
+					var height = Math.Min(a.Top + a.Height, b.Top + b.Height) - Math.Max(a.Top, b.Top);
+					if (width > 0 && height > 0)
+						overlaps.Add($"{set[i]} / {set[j]}: {width:0} x {height:0}");
+				}
+			}
+		}
+
+		overlaps.Should().BeEmpty("subgraphs with the same parent are drawn apart");
+	}
+
+	[Test]
+	public void No_gap_between_layers_is_more_than_twice_the_mermaid_js_dagre_gap()
+	{
+		var boxes = NodeBoxes(MermaidRenderer.RenderSvg(DagreFrontmatter + Fixture));
+		var layerY = Enumerable
+			.Range(0, DagreLayerY.Length)
+			.Select(layer => DagreLayer.Where(kv => kv.Value == layer).Average(kv => boxes[kv.Key].CentreY))
+			.ToArray();
+
+		var tooWide = new List<string>();
+		for (var layer = 1; layer < layerY.Length; layer++)
+		{
+			var gap = layerY[layer] - layerY[layer - 1];
+			var reference = DagreLayerY[layer] - DagreLayerY[layer - 1];
+			if (gap > 2 * reference)
+				tooWide.Add($"layer {layer - 1} to {layer}: {gap:0} px (mermaid.js {reference:0} px)");
+		}
+
+		tooWide.Should().BeEmpty("the layers keep about the spacing mermaid's dagre layout gives them");
+	}
+
+	[Test]
+	public void Init_directive_and_render_options_select_dagre_as_the_frontmatter_does()
+	{
+		var expected = MermaidRenderer.RenderSvg(DagreFrontmatter + Fixture);
+
+		MermaidRenderer.RenderSvg("%%{init: {\"layout\": \"dagre\"}}%%\n" + Fixture).Should().Be(expected);
+		MermaidRenderer.RenderSvg(Fixture, new RenderOptions { Layout = DiagramLayout.Dagre }).Should().Be(expected);
+	}
+
+	[Test]
+	public void Without_layout_option_application_nodes_share_one_row()
+	{
+		var boxes = NodeBoxes(MermaidRenderer.RenderSvg(Fixture));
+
+		var rows = AppNodes.Select(id => Math.Round(boxes[id].CentreY)).Distinct().Count();
+
+		rows.Should().Be(1, "the default layout lays out each subgraph as one block, and the Applications subgraph has no inner edges");
+	}
+
+	private sealed record Box(double Left, double Top, double Width, double Height)
+	{
+		public double Right => Left + Width;
+
+		public double CentreY => Top + (Height / 2);
+	}
+
+	/// <summary>Box of each subgraph, by <c>data-id</c>, from the first rectangle of its group.</summary>
+	private static Dictionary<string, Box> SubgraphBoxes(string svg)
 	{
 		var doc = XDocument.Parse(svg);
-		var centres = new Dictionary<string, double>();
+		var boxes = new Dictionary<string, Box>();
+		foreach (var group in doc.Descendants(Svg + "g").Where(g => (string?)g.Attribute("class") == "subgraph"))
+		{
+			var rect = group.Elements(Svg + "rect").First();
+
+			double Read(string name) => double.Parse((string)rect.Attribute(name)!, CultureInfo.InvariantCulture);
+
+			boxes[(string)group.Attribute("data-id")!] = new Box(Read("x"), Read("y"), Read("width"), Read("height"));
+		}
+
+		return boxes;
+	}
+
+	/// <summary>Box of each node, by <c>data-id</c>, from the first rectangle of its group.</summary>
+	private static Dictionary<string, Box> NodeBoxes(string svg)
+	{
+		var doc = XDocument.Parse(svg);
+		var boxes = new Dictionary<string, Box>();
 		foreach (var node in doc.Descendants(Svg + "g").Where(g => (string?)g.Attribute("class") == "node"))
 		{
 			var rect = node.Descendants(Svg + "rect").First();
-			var y = double.Parse((string)rect.Attribute("y")!, CultureInfo.InvariantCulture);
-			var height = double.Parse((string)rect.Attribute("height")!, CultureInfo.InvariantCulture);
-			centres[(string)node.Attribute("data-id")!] = y + height / 2;
+
+			double Read(string name) => double.Parse((string)rect.Attribute(name)!, CultureInfo.InvariantCulture);
+
+			boxes[(string)node.Attribute("data-id")!] = new Box(Read("x"), Read("y"), Read("width"), Read("height"));
 		}
 
-		return centres;
+		return boxes;
 	}
 }

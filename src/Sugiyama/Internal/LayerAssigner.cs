@@ -21,11 +21,12 @@ internal static class LayerAssigner
 		bool naturalBackEdgeRouting = false,
 		IReadOnlyList<int>? topLevelLooseNodes = null,
 		IReadOnlyList<NestingGraphRanker.Group>? topLevelGroups = null,
-		bool reverseSourceOrder = false
+		bool reverseSourceOrder = false,
+		bool clusterOrderEdges = true
 	)
 	{
 		graph.RebuildAdjacency();
-		AssignLayersViaNetworkSimplex(graph, topLevelLooseNodes, topLevelGroups);
+		AssignLayersViaNetworkSimplex(graph, topLevelLooseNodes, topLevelGroups, clusterOrderEdges);
 		EnforceSameRankConstraints(graph);
 		EnforceMinLengths(graph);
 		InsertVirtualNodes(graph, naturalBackEdgeRouting);
@@ -36,7 +37,8 @@ internal static class LayerAssigner
 	private static void AssignLayersViaNetworkSimplex(
 		GraphBuffer graph,
 		IReadOnlyList<int>? topLevelLooseNodes,
-		IReadOnlyList<NestingGraphRanker.Group>? topLevelGroups
+		IReadOnlyList<NestingGraphRanker.Group>? topLevelGroups,
+		bool clusterOrderEdges
 	)
 	{
 		var n = graph.NodeCount;
@@ -45,7 +47,7 @@ internal static class LayerAssigner
 			simplexEdges.Add(new NetworkSimplexRanker.SimplexEdge(e.From, e.To, Weight: 1, e.MinLength));
 
 		var ranks = topLevelGroups is { Count: > 0 }
-			? NestingGraphRanker.Rank(n, simplexEdges, topLevelLooseNodes ?? [], topLevelGroups)
+			? NestingGraphRanker.Rank(n, simplexEdges, topLevelLooseNodes ?? [], topLevelGroups, clusterOrderEdges)
 			: NetworkSimplexRanker.Rank(n, simplexEdges);
 
 		var maxLayer = 0;

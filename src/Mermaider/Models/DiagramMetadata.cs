@@ -15,6 +15,12 @@ public sealed record DiagramMetadata
 	/// <summary>Theme variable overrides from <c>%%{init: {"themeVariables": {...}}}%%</c>.</summary>
 	public IReadOnlyDictionary<string, string>? ThemeVariables { get; init; }
 
+	/// <summary>
+	/// Layout from frontmatter <c>config: layout:</c> or <c>%%{init: {"layout": "..."}}%%</c>. Only <c>dagre</c> is recognised; other
+	/// values leave it null.
+	/// </summary>
+	public DiagramLayout? Layout { get; init; }
+
 	/// <summary>A metadata instance with no values set.</summary>
 	internal static DiagramMetadata Empty { get; } = new();
 }

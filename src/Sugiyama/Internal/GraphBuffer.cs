@@ -42,6 +42,21 @@ internal sealed class GraphBuffer : IDisposable
 	/// </summary>
 	internal int[]? VirtualNodeModelOrder;
 
+	/// <summary>
+	/// Subgraph ids from the outermost to the innermost group of each real node (index = node ordinal), or null when the
+	/// graph has no subgraphs. When set, <see cref="CrossingMinimizer"/> keeps each group contiguous within its layer.
+	/// </summary>
+	internal int[][]? NodeGroupPath;
+
+	/// <summary>Sibling-group order constraints of the current sweep (see <see cref="CrossingMinimizer"/>): key → keys that must stay right of it.</summary>
+	internal Dictionary<int, HashSet<int>>? GroupOrder;
+
+	/// <summary>
+	/// Border nodes of the subgraph boxes: virtual ordinal → the group path and side (-1 left, +1 right). They keep each group
+	/// in one block per layer and, with their chain edges, keep the block at the same place in every layer.
+	/// </summary>
+	internal Dictionary<int, (int[] Path, int Side)>? BorderNodes;
+
 	internal double[] X;
 	internal double[] Y;
 

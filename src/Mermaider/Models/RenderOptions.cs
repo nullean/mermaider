@@ -111,6 +111,12 @@ public sealed record RenderOptions
 	public IGraphLayoutProvider? LayoutProvider { get; init; }
 
 	/// <summary>
+	/// Layout of flowcharts and state diagrams with subgraphs, as mermaid's <c>layout</c> option. A <c>layout</c> in the
+	/// diagram's frontmatter or init directive wins over this value. Default: <see cref="DiagramLayout.Default"/>.
+	/// </summary>
+	public DiagramLayout? Layout { get; init; }
+
+	/// <summary>
 	/// Which diagram types this renderer will accept. Defaults to <see cref="DiagramTypes.All"/>.
 	/// Diagrams whose detected type is not in this set throw <see cref="MermaidParseException"/>.
 	/// </summary>

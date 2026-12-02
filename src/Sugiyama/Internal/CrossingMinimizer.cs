@@ -139,10 +139,14 @@ internal static class CrossingMinimizer
 		for (var iter = 0; iter < iterations; iter++)
 		{
 			ct.ThrowIfCancellationRequested();
+			if (graph.NodeGroupPath is not null)
+				graph.GroupOrder = []; // subgraph order constraints live for one sweep (SubgraphOrdering)
 			for (var layer = 1; layer < graph.LayerCount; layer++)
 				SweepLayer(graph, layer, barycenters, useInEdges: true, useModelOrderForVirtuals, useModelOrderForRealNodes, useRealFirstTiebreaker);
 
 			ct.ThrowIfCancellationRequested();
+			if (graph.NodeGroupPath is not null)
+				graph.GroupOrder = [];
 			for (var layer = graph.LayerCount - 2; layer >= 0; layer--)
 				SweepLayer(graph, layer, barycenters, useInEdges: false, useModelOrderForVirtuals, useModelOrderForRealNodes, useRealFirstTiebreaker);
 
@@ -163,6 +167,9 @@ internal static class CrossingMinimizer
 		// Post-barycenter greedy refinement: escape local minima by trying adjacent swaps.
 		// Accepts a swap only when it strictly reduces the combined permutation crossing count
 		// across the two affected layer pairs (L-1:L and L:L+1). Iterates until stable.
+		// The refinements move single nodes and can split a subgraph block, so the flat compound layout skips them.
+		if (graph.NodeGroupPath is not null)
+			return;
 		LocalSwapRefinement(graph, ct);
 		InsertionRefinement(graph, ct);
 	}
@@ -515,6 +522,14 @@ internal static class CrossingMinimizer
 			}
 
 			barycenters[node] = count > 0 ? sum / count : graph.NodePositionInLayer[node];
+		}
+
+		if (graph.NodeGroupPath is not null)
+		{
+			SubgraphOrdering.Sort(graph, nodes, barycenters);
+			for (var pos = 0; pos < nodes.Length; pos++)
+				graph.NodePositionInLayer[nodes[pos]] = pos;
+			return;
 		}
 
 		Array.Sort(nodes, (a, b) =>

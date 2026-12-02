@@ -27,17 +27,19 @@ internal static partial class DiagramPreprocessor
 		string? title = null;
 		string? theme = null;
 		IReadOnlyDictionary<string, string>? themeVariables = null;
+		DiagramLayout? layout = null;
 
 		var cleaned = text;
 
 		// 1. Strip YAML frontmatter (must be at the very start)
-		var (afterFrontmatter, frontmatterTitle) = StripFrontmatter(cleaned);
+		var (afterFrontmatter, frontmatterTitle, frontmatterLayout) = StripFrontmatter(cleaned);
 		if (frontmatterTitle is not null)
 			title = frontmatterTitle;
+		layout = frontmatterLayout;
 		cleaned = afterFrontmatter;
 
 		// 2. Strip %%{init:...}%% directives (can appear on any line)
-		var (afterInit, initTheme, initThemeVars, initTitle) = StripInitDirective(cleaned);
+		var (afterInit, initTheme, initThemeVars, initTitle, initLayout) = StripInitDirective(cleaned);
 		cleaned = afterInit;
 
 		// init directive values override frontmatter
@@ -47,29 +49,31 @@ internal static partial class DiagramPreprocessor
 			themeVariables = initThemeVars;
 		if (initTitle is not null)
 			title = initTitle;
+		if (initLayout is not null)
+			layout = initLayout;
 
-		var metadata = title is null && theme is null && themeVariables is null
+		var metadata = title is null && theme is null && themeVariables is null && layout is null
 			? DiagramMetadata.Empty
-			: new DiagramMetadata { Title = title, Theme = theme, ThemeVariables = themeVariables };
+			: new DiagramMetadata { Title = title, Theme = theme, ThemeVariables = themeVariables, Layout = layout };
 
 		return (cleaned, metadata);
 	}
 
-	private static (string CleanedText, string? Title) StripFrontmatter(string text)
+	private static (string CleanedText, string? Title, DiagramLayout? Layout) StripFrontmatter(string text)
 	{
 		var span = text.AsSpan().TrimStart();
 		if (!span.StartsWith("---"))
-			return (text, null);
+			return (text, null, null);
 
 		// Find the opening "---" line end
 		var firstNewline = span.IndexOf('\n');
 		if (firstNewline < 0)
-			return (text, null);
+			return (text, null, null);
 
 		// Check that the first line is exactly "---" (possibly with trailing whitespace)
 		var firstLine = span[..firstNewline].TrimEnd();
 		if (firstLine is not "---")
-			return (text, null);
+			return (text, null, null);
 
 		// Find closing "---"
 		var rest = span[(firstNewline + 1)..];
@@ -93,16 +97,17 @@ internal static partial class DiagramPreprocessor
 		}
 
 		if (closingIndex < 0)
-			return (text, null);
+			return (text, null, null);
 
 		// Extract YAML content between the two --- markers
 		var yamlContent = rest[..closingIndex].ToString();
 		var afterBlock = closingIndex < rest.Length ? rest[(closingIndex + 1)..].ToString() : string.Empty;
 
-		// Parse the one supported frontmatter key from simple YAML (no full YAML parser
+		// Parse the supported frontmatter keys (title, and layout under config) from simple YAML (no full YAML parser
 		// dependency). Every other key is ignored and removed with the frontmatter block;
 		// unsupported configuration therefore cannot reach a parser or rendering sink.
 		string? title = null;
+		DiagramLayout? layout = null;
 		foreach (var yamlLine in yamlContent.Split('\n'))
 		{
 			var trimmed = yamlLine.AsSpan().Trim();
@@ -116,18 +121,28 @@ internal static partial class DiagramPreprocessor
 				}
 				title = value.ToString();
 			}
+			else if (trimmed.StartsWith("layout:"))
+			{
+				layout = ParseLayout(trimmed["layout:".Length..].Trim().ToString().Trim('"', '\''));
+			}
 		}
 
-		return (afterBlock, title);
+		return (afterBlock, title, layout);
 	}
 
-	private static (string CleanedText, string? Theme, IReadOnlyDictionary<string, string>? ThemeVariables, string? Title) StripInitDirective(string text)
+	/// <summary>Mermaid's <c>layout</c> value as a <see cref="DiagramLayout"/>. Only <c>dagre</c> is recognised.</summary>
+	private static DiagramLayout? ParseLayout(string value) => value.Equals("dagre", StringComparison.OrdinalIgnoreCase) ? DiagramLayout.Dagre : null;
+
+	private static (string CleanedText, string? Theme, IReadOnlyDictionary<string, string>? ThemeVariables, string? Title, DiagramLayout? Layout) StripInitDirective(
+		string text
+	)
 	{
 		var lines = text.Split('\n');
 		var resultLines = new List<string>(lines.Length);
 		string? theme = null;
 		Dictionary<string, string>? themeVariables = null;
 		string? title = null;
+		DiagramLayout? layout = null;
 
 		foreach (var line in lines)
 		{
@@ -161,6 +176,11 @@ internal static partial class DiagramPreprocessor
 					{
 						title = titleElement.GetString();
 					}
+
+					if (root.TryGetProperty("layout", out var layoutElement) && layoutElement.ValueKind == JsonValueKind.String)
+					{
+						layout = ParseLayout(layoutElement.GetString()!);
+					}
 				}
 				catch (JsonException)
 				{
@@ -174,6 +194,6 @@ internal static partial class DiagramPreprocessor
 		}
 
 		var cleaned = string.Join('\n', resultLines);
-		return (cleaned, theme, themeVariables, title);
+		return (cleaned, theme, themeVariables, title, layout);
 	}
 }
