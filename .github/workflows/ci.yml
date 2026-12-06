@@ -46,6 +46,32 @@ jobs:
     - name: Run AOT binary
       run: ./.artifacts/publish/mermaid-aot-smoketest/release/${{ matrix.os.binary }}
 
+  # The native library (a C ABI for other languages): published ahead of time and loaded by a C program, as a host does.
+  # Linux on pull requests; main adds macOS (runners are scarce).
+  native-library:
+    if: github.event_name != 'release'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: >-
+          ${{ fromJSON(github.event_name == 'push'
+            && '["ubuntu-latest","macos-latest"]'
+            || '["ubuntu-latest"]') }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+      with:
+        cache: false # never restore a cache a PR could have written
+      env:
+        MISE_JOBS: "1" # dotnet versions share one DOTNET_ROOT; installing them in parallel races
+
+    - name: Publish the library and run the C smoke test
+      run: ./scripts/native-smoke.sh
+
   # Builds, tests, packs and validates pull requests and main, and pushes main's packages to GitHub Packages. The release
   # job below publishes to nuget.org.
   build:
