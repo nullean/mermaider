@@ -152,7 +152,7 @@ internal static class FlowEdgeRouter
 				if (segsOf.TryGetValue(p.Edge.Index, out var old))
 					_ = routed.RemoveAll(old.Contains);
 				var pts = Canonical(p, boxes, groups, routed) ?? (grid ??= new Grid(boxes, groups, plans)).Find(p, groups, routed) ?? Fallback(p);
-				pts = Straighten(Simplify(pts), p, plans);
+				pts = Straighten(Simplify(pts), p, plans, groups);
 				polylines[p.Edge.Index] = pts;
 				var mine = new List<Seg>();
 				for (var i = 0; i < pts.Count - 1; i++)
@@ -168,23 +168,172 @@ internal static class FlowEdgeRouter
 		foreach (var p in plans)
 			polylines[p.Edge.Index] = ReduceBends(polylines[p.Edge.Index], p, boxes, groups);
 		foreach (var p in plans.Where(p => p.Fixed is not null))
-			polylines[p.Edge.Index] = Straighten(polylines[p.Edge.Index], p, plans);
+			polylines[p.Edge.Index] = Straighten(polylines[p.Edge.Index], p, plans, groups);
 		UniformJogs(plans, polylines);
+		MinimiseTurns(plans, polylines, boxes, groups);
 		SeparateLanes(plans, polylines, boxes, groups);
+
+		// labels are placed against the final routes: the passes above moved runs the search had laid down
+		var finalSegs = new List<Seg>();
+		foreach (var pts in polylines.Values)
+		{
+			for (var i = 0; i < pts.Count - 1; i++)
+				finalSegs.Add(new Seg(pts[i].X, pts[i].Y, pts[i + 1].X, pts[i + 1].Y));
+		}
 
 		foreach (var p in plans)
 		{
 			var pts = polylines[p.Edge.Index];
-			var label = p.Edge.LabelW > 0 ? PlaceLabel(pts, p.Edge, boxes, groups, placedLabels, routed, p.Fixed is not null ? p.Edge.HintLabel : null) : null;
+			var label = p.Edge.LabelW > 0
+				? PlaceLabel(pts, p.Edge, boxes, groups, placedLabels, finalSegs, p.Fixed is not null ? p.Edge.HintLabel : null)
+				: null;
 			results[p.Edge.Index] = new LayoutEdgeResult(p.Edge.Index, pts, label);
 		}
 
 		return results.Where(r => r is not null).Select(r => r!).ToList();
 	}
 
-	// Two edges whose runs lie on the same line and touch read as one long line (an edge turning down where another carries on).
-	// The interior run of one of them moves sideways a few pixels, when the shifted route is still valid and clear of the others.
-	private const double LaneTouch = 8;
+	// An edge that wanders (three or more bends) is replaced by the cheapest simple route between its two ports: a Z (two bends) or
+	// an L (one bend) that leaves and enters through the ports' sides. A candidate must be valid (clear of boxes and foreign
+	// groups) and cost less than the wandering route by length, bends, crossings and runs shared with other edges.
+	private static void MinimiseTurns(List<Plan> plans, Dictionary<int, List<LayoutPoint>> polylines, IReadOnlyList<Box> boxes, IReadOnlyList<GroupBox> groups)
+	{
+		static (double X, double Y) Normal(int side) => side switch
+		{
+			0 => (1, 0),
+			1 => (0, 1),
+			2 => (-1, 0),
+			_ => (0, -1),
+		};
+
+		static bool Leaves(LayoutPoint a, LayoutPoint b, (double X, double Y) n) => ((b.X - a.X) * n.X) + ((b.Y - a.Y) * n.Y) > 0.5;
+
+		static bool Enters(LayoutPoint a, LayoutPoint b, (double X, double Y) n) => ((b.X - a.X) * n.X) + ((b.Y - a.Y) * n.Y) < -0.5;
+
+		double Cost(int owner, List<LayoutPoint> pts)
+		{
+			double cost = BendCost * Math.Max(0, pts.Count - 2);
+			for (var i = 0; i + 1 < pts.Count; i++)
+			{
+				cost += Math.Abs(pts[i + 1].X - pts[i].X) + Math.Abs(pts[i + 1].Y - pts[i].Y);
+				var seg = new Seg(pts[i].X, pts[i].Y, pts[i + 1].X, pts[i + 1].Y);
+				foreach (var (other, opts) in polylines)
+				{
+					if (other == owner)
+						continue;
+					for (var j = 0; j + 1 < opts.Count; j++)
+					{
+						var o = new Seg(opts[j].X, opts[j].Y, opts[j + 1].X, opts[j + 1].Y);
+						if (seg.Horizontal != o.Horizontal)
+						{
+							if (SegmentsCross(seg, o))
+								cost += CrossCost;
+							continue;
+						}
+
+						var near = seg.Horizontal ? Math.Abs(seg.Y0 - o.Y0) < CrowdedGap : Math.Abs(seg.X0 - o.X0) < CrowdedGap;
+						if (!near)
+							continue;
+						var shared = seg.Horizontal
+							? Math.Min(Math.Max(seg.X0, seg.X1), Math.Max(o.X0, o.X1)) - Math.Max(Math.Min(seg.X0, seg.X1), Math.Min(o.X0, o.X1))
+							: Math.Min(Math.Max(seg.Y0, seg.Y1), Math.Max(o.Y0, o.Y1)) - Math.Max(Math.Min(seg.Y0, seg.Y1), Math.Min(o.Y0, o.Y1));
+						if (shared > 6)
+							cost += 250 + (shared * 3);
+					}
+				}
+			}
+
+			return cost;
+		}
+
+		foreach (var p in plans.Where(p => p.Fixed is null && p.Edge.LabelW <= 0).OrderBy(p => p.Edge.Index))
+		{
+			var current = polylines[p.Edge.Index];
+			if (current.Count < 5)
+				continue;
+			var a = current[0];
+			var b = current[^1];
+			var ns = Normal(p.SSide);
+			var nt = Normal(p.TSide);
+			var candidates = new List<List<LayoutPoint>>();
+			var sHorizontal = p.SSide is 0 or 2;
+			var tHorizontal = p.TSide is 0 or 2;
+			if (sHorizontal && tHorizontal)
+			{
+				// Z with a vertical channel: its x comes from the middle of the gap, or from one of the edge's own vertical runs
+				var xs = new List<double> { (a.X + b.X) / 2, a.X + (ns.X * Stub), b.X + (nt.X * Stub) };
+				foreach (var pts in polylines.Values)
+				{
+					for (var i = 1; i + 2 < pts.Count; i++)
+					{
+						if (Math.Abs(pts[i].X - pts[i + 1].X) < 0.5)
+							xs.Add(pts[i].X);
+					}
+				}
+
+				var lo = Math.Min(a.X, b.X);
+				var hi = Math.Max(a.X, b.X);
+				foreach (var x in xs.Where(x => x >= lo && x <= hi).Select(x => Math.Round(x, 1)).Distinct())
+					candidates.Add([a, new LayoutPoint(x, a.Y), new LayoutPoint(x, b.Y), b]);
+			}
+			else if (!sHorizontal && !tHorizontal)
+			{
+				var ys = new List<double> { (a.Y + b.Y) / 2, a.Y + (ns.Y * Stub), b.Y + (nt.Y * Stub) };
+				foreach (var pts in polylines.Values)
+				{
+					for (var i = 1; i + 2 < pts.Count; i++)
+					{
+						if (Math.Abs(pts[i].Y - pts[i + 1].Y) < 0.5)
+							ys.Add(pts[i].Y);
+					}
+				}
+
+				var lo = Math.Min(a.Y, b.Y);
+				var hi = Math.Max(a.Y, b.Y);
+				foreach (var y in ys.Where(y => y >= lo && y <= hi).Select(y => Math.Round(y, 1)).Distinct())
+					candidates.Add([a, new LayoutPoint(a.X, y), new LayoutPoint(b.X, y), b]);
+			}
+			else
+			{
+				candidates.Add(sHorizontal ? [a, new LayoutPoint(b.X, a.Y), b] : [a, new LayoutPoint(a.X, b.Y), b]);
+			}
+
+			var best = current;
+			var bestCost = Cost(p.Edge.Index, current);
+			foreach (var raw in candidates)
+			{
+				var c = Simplify(raw);
+				if (c.Count >= current.Count || !Leaves(c[0], c[1], ns) || !Enters(c[^2], c[^1], nt))
+					continue;
+				// a stub that is too short to read as a turn
+				if (
+					c.Count > 2 &&
+					(Math.Abs(c[1].X - c[0].X) + Math.Abs(c[1].Y - c[0].Y) < 12 || Math.Abs(c[^1].X - c[^2].X) + Math.Abs(c[^1].Y - c[^2].Y) < 12)
+				)
+					continue;
+				// length and bends alone already cost too much
+				var floor = BendCost * (c.Count - 2);
+				for (var i = 0; i + 1 < c.Count; i++)
+					floor += Math.Abs(c[i + 1].X - c[i].X) + Math.Abs(c[i + 1].Y - c[i].Y);
+				if (floor >= bestCost)
+					continue;
+				if (ValidatePath(p, c, boxes, groups) is not { } ok)
+					continue;
+				var cost = Cost(p.Edge.Index, ok);
+				if (cost < bestCost)
+				{
+					best = ok;
+					bestCost = cost;
+				}
+			}
+
+			polylines[p.Edge.Index] = best;
+		}
+	}
+
+	// Two edges whose runs lie almost on the same line (closer than a crowded gap) and overlap read as one line. The interior
+	// run of one of them moves sideways until they are apart again, when the moved route is still valid and clear of the others.
+	private const double LaneShare = 28;
 
 	private static void SeparateLanes(List<Plan> plans, Dictionary<int, List<LayoutPoint>> polylines, IReadOnlyList<Box> boxes, IReadOnlyList<GroupBox> groups)
 	{
@@ -192,10 +341,10 @@ internal static class FlowEdgeRouter
 
 		static bool Vertical(LayoutPoint a, LayoutPoint b) => Math.Abs(a.X - b.X) < 0.5 && Math.Abs(a.Y - b.Y) >= 0.5;
 
-		// does run i of `pts` (index into its points) lie on the same line as, and touch, a run of another edge?
 		var planOf = plans.ToDictionary(x => x.Edge.Index);
 
-		// (edges that leave one box fan out of one trunk on purpose, with matched jogs: their overlap is the trunk, not a clash)
+		// does run i of `pts` overlap a nearly collinear run of another edge? Edges that leave one box fan out of one trunk on
+		// purpose (with matched jogs), and edges that arrive at one box may share the stub next to it.
 		bool Clashes(int owner, List<LayoutPoint> pts, int i)
 		{
 			var mine = planOf[owner];
@@ -211,24 +360,39 @@ internal static class FlowEdgeRouter
 				var theirs = planOf[other];
 				if (ReferenceEquals(theirs.S, mine.S))
 					continue;
+				var shareTarget = ReferenceEquals(theirs.T, mine.T);
 				for (var j = 0; j + 1 < opts.Count; j++)
 				{
 					var b0 = opts[j];
 					var b1 = opts[j + 1];
+					double lo;
+					double hi;
 					if (horizontal)
 					{
-						if (!Horizontal(b0, b1) || Math.Abs(a0.Y - b0.Y) >= 0.5)
+						if (!Horizontal(b0, b1) || Math.Abs(a0.Y - b0.Y) >= CrowdedGap)
 							continue;
-						if (Math.Min(Math.Max(a0.X, a1.X), Math.Max(b0.X, b1.X)) - Math.Max(Math.Min(a0.X, a1.X), Math.Min(b0.X, b1.X)) > -LaneTouch)
-							return true;
+						lo = Math.Max(Math.Min(a0.X, a1.X), Math.Min(b0.X, b1.X));
+						hi = Math.Min(Math.Max(a0.X, a1.X), Math.Max(b0.X, b1.X));
 					}
 					else
 					{
-						if (!Vertical(b0, b1) || Math.Abs(a0.X - b0.X) >= 0.5)
+						if (!Vertical(b0, b1) || Math.Abs(a0.X - b0.X) >= CrowdedGap)
 							continue;
-						if (Math.Min(Math.Max(a0.Y, a1.Y), Math.Max(b0.Y, b1.Y)) - Math.Max(Math.Min(a0.Y, a1.Y), Math.Min(b0.Y, b1.Y)) > -LaneTouch)
-							return true;
+						lo = Math.Max(Math.Min(a0.Y, a1.Y), Math.Min(b0.Y, b1.Y));
+						hi = Math.Min(Math.Max(a0.Y, a1.Y), Math.Max(b0.Y, b1.Y));
 					}
+
+					if (hi - lo <= 6)
+						continue;
+					if (shareTarget)
+					{
+						var end = pts[^1];
+						var along = horizontal ? end.X : end.Y;
+						if (Math.Abs(lo - along) <= LaneShare && Math.Abs(hi - along) <= LaneShare)
+							continue;
+					}
+
+					return true;
 				}
 			}
 
@@ -238,7 +402,8 @@ internal static class FlowEdgeRouter
 		for (var round = 0; round < 3; round++)
 		{
 			var changed = false;
-			foreach (var p in plans.OrderBy(p => p.Edge.Index))
+			// an edge that fans out with siblings keeps its jog matched to theirs: it moves only when no lone edge could
+			foreach (var p in plans.OrderBy(p => plans.Count(q => ReferenceEquals(q.S, p.S)) > 1 ? 1 : 0).ThenBy(p => p.Edge.Index))
 			{
 				var pts = polylines[p.Edge.Index];
 				// only interior runs: the first and last run belong to a port
@@ -247,7 +412,7 @@ internal static class FlowEdgeRouter
 					if (!Clashes(p.Edge.Index, pts, i))
 						continue;
 					var horizontal = Horizontal(pts[i], pts[i + 1]);
-					foreach (var d in new[] { 8d, -8d, 14d, -14d })
+					foreach (var d in new[] { 8d, -8d, 14d, -14d, 20d, -20d })
 					{
 						var moved = pts.ToList();
 						moved[i] = horizontal ? new LayoutPoint(pts[i].X, pts[i].Y + d) : new LayoutPoint(pts[i].X + d, pts[i].Y);
@@ -390,7 +555,7 @@ internal static class FlowEdgeRouter
 					pos,
 					lo,
 					hi,
-					pos.Length > 1 && sorted.All(i => i.IsSource == sorted[0].IsSource) && Bunched(pos, lo, hi) ? Math.Min(18, (hi - lo) / pos.Length) : 14
+					pos.Length > 1 && sorted.All(i => i.IsSource == sorted[0].IsSource) && Bunched(pos, lo, hi) ? Math.Min(24, (hi - lo) / pos.Length) : 14
 				);
 			}
 
@@ -552,7 +717,7 @@ internal static class FlowEdgeRouter
 
 	// A short sideways jog between two parallel runs (ports a few px apart) becomes one straight line when the
 	// other node's side can take the port at the same coordinate.
-	private static List<LayoutPoint> Straighten(List<LayoutPoint> pts, Plan p, List<Plan> plans)
+	private static List<LayoutPoint> Straighten(List<LayoutPoint> pts, Plan p, List<Plan> plans, IReadOnlyList<GroupBox> groups)
 	{
 		if (pts.Count != 4)
 			return pts;
@@ -567,12 +732,12 @@ internal static class FlowEdgeRouter
 		if (vertical)
 		{
 			var x = pts[0].X;
-			if (x >= p.T.X + 8 && x <= p.T.Right - 8 && !PortTaken(plans, p, p.T, p.TSide, x, pts[3].Y))
+			if (x >= p.T.X + 8 && x <= p.T.Right - 8 && !PortTaken(plans, p, p.T, p.TSide, x, pts[3].Y) && !UnderTitle(p.T, p.TSide, x, p.S, groups))
 				return [pts[0], new LayoutPoint(x, pts[1].Y), new LayoutPoint(x, pts[2].Y), new LayoutPoint(x, pts[3].Y)];
 			x = pts[3].X;
 			if (
 				p.Fixed is null && p.S.Outline == PortOutline.Rectangle && x >= p.S.X + 8 && x <= p.S.Right - 8 &&
-				!PortTaken(plans, p, p.S, p.SSide, x, pts[0].Y)
+				!PortTaken(plans, p, p.S, p.SSide, x, pts[0].Y) && !UnderTitle(p.S, p.SSide, x, p.T, groups)
 			)
 				return [new LayoutPoint(x, pts[0].Y), new LayoutPoint(x, pts[1].Y), new LayoutPoint(x, pts[2].Y), pts[3]];
 			return pts;
@@ -888,6 +1053,13 @@ internal static class FlowEdgeRouter
 			}
 		}
 	}
+
+	// A port on the top of a box at x would run straight up through the header of a group the box is in and the other end is not
+	// in, across that group's title text.
+	private static bool UnderTitle(Box b, int side, double x, Box other, IReadOnlyList<GroupBox> groups) =>
+		side == 3 && groups.Any(
+			g => g.LabelW > 0 && g.NodeIds.Contains(b.MemberId) && !g.NodeIds.Contains(other.MemberId) && x >= g.X && x < g.X + g.LabelW + Margin
+		);
 
 	private static bool PortTaken(List<Plan> plans, Plan self, Box box, int side, double x, double y)
 	{

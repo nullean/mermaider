@@ -1,0 +1,103 @@
+using AwesomeAssertions;
+using Mermaider.Layout;
+using Mermaider.Models;
+using Mermaider.Parsing;
+
+namespace Mermaider.Tests;
+
+/// <summary>Where edges leave and enter their boxes, and how they run next to each other.</summary>
+public class EdgeRoutingTests
+{
+	private static PositionedGraph Layout(string source)
+	{
+		var (cleaned, _) = DiagramPreprocessor.Process(source);
+		return LightweightLayoutEngine.Layout(FlowchartParser.Parse(MermaidRenderer.PreprocessLines(cleaned)));
+	}
+
+	private static PositionedNode Node(PositionedGraph g, string id) => g.Nodes.Single(n => n.Id == id);
+
+	private static PositionedEdge Edge(PositionedGraph g, string from, string to) => g.Edges.Single(e => e.Source == from && e.Target == to);
+
+	// An edge that climbs from one group to a group above leaves through the top of its source and arrives through the bottom of
+	// its target, as mermaid.js draws it, rather than looping round the outside of the drawing.
+	[Test]
+	public void Upward_edge_between_groups_arrives_at_the_bottom_of_its_target()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    subgraph Apps
+			        X
+			        R
+			    end
+			    subgraph Data
+			        D1
+			        D2
+			    end
+			    X --> D1
+			    D1 --> D2
+			    D2 --> R
+			"""
+		);
+
+		var up = Edge(g, "D2", "R");
+		var source = Node(g, "D2");
+		var target = Node(g, "R");
+		target.Y.Should().BeLessThan(source.Y, "the edge climbs");
+		up.Points[0].Y.Should().BeApproximately(source.Y, 1.5, "it leaves through the top of its source");
+		up.Points[^1].Y.Should().BeApproximately(target.Y + target.Height, 1.5, "it arrives through the bottom of its target");
+		up.Points.Max(p => p.X).Should().BeLessThan(g.Width - 8, "it threads between the boxes, not round the outside of the drawing");
+	}
+
+	// Edges that arrive together on one side spread apart instead of piling onto one point.
+	[Test]
+	public void Edges_arriving_on_one_side_do_not_share_a_port()
+	{
+		var g = Layout("""
+			flowchart TB
+			    A --> T
+			    B --> T
+			    C --> T
+			""");
+
+		var ports = new[] { "A", "B", "C" }.Select(s => Edge(g, s, "T").Points[^1].X).Order().ToList();
+		for (var i = 1; i < ports.Count; i++)
+			(ports[i] - ports[i - 1]).Should().BeGreaterThanOrEqualTo(12, "arrowheads must not overlap");
+	}
+
+	// Two edges never run on top of each other (closer than a few pixels, over a stretch) unless they share an end.
+	[Test]
+	public void Unrelated_edges_do_not_run_on_top_of_each_other()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    subgraph G1
+			        lb --> app1
+			        lb --> app2
+			    end
+			    subgraph G2
+			        app1 --> db
+			        app2 --> db
+			    end
+			    app1 --> nat
+			    nat --> lb
+			"""
+		);
+
+		var segs = g.Edges.SelectMany(e => e.Points.Zip(e.Points.Skip(1), (a, b) => (Edge: e, A: a, B: b))).ToList();
+		foreach (var s in segs)
+		{
+			foreach (var t in segs.Where(t => !ReferenceEquals(t.Edge, s.Edge) && t.Edge.Source != s.Edge.Source && t.Edge.Target != s.Edge.Target))
+			{
+				var horizontal = Math.Abs(s.A.Y - s.B.Y) < 0.6 && Math.Abs(t.A.Y - t.B.Y) < 0.6 && Math.Abs(s.A.Y - t.A.Y) < 7;
+				var vertical = Math.Abs(s.A.X - s.B.X) < 0.6 && Math.Abs(t.A.X - t.B.X) < 0.6 && Math.Abs(s.A.X - t.A.X) < 7;
+				if (!horizontal && !vertical)
+					continue;
+				var lo = horizontal ? Math.Max(Math.Min(s.A.X, s.B.X), Math.Min(t.A.X, t.B.X)) : Math.Max(Math.Min(s.A.Y, s.B.Y), Math.Min(t.A.Y, t.B.Y));
+				var hi = horizontal ? Math.Min(Math.Max(s.A.X, s.B.X), Math.Max(t.A.X, t.B.X)) : Math.Min(Math.Max(s.A.Y, s.B.Y), Math.Max(t.A.Y, t.B.Y));
+				(hi - lo).Should().BeLessThanOrEqualTo(6, $"{s.Edge.Source}->{s.Edge.Target} and {t.Edge.Source}->{t.Edge.Target} read as one line");
+			}
+		}
+	}
+}
