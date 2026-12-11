@@ -128,4 +128,24 @@ public class EdgeRoutingTests
 		var xs = Edge(g, "jobs", "obj").Points.Select(p => p.X).ToList();
 		(xs.Max() - xs.Min()).Should().BeLessThan(0.6, "the edge that can run straight does not jog because its neighbour crowds it");
 	}
+
+	// A long ER edge rides the column of every layer it crosses. When its run can sit on its port's own x, it does not jog
+	// sideways just before it arrives.
+	[Test]
+	public void A_long_er_edge_does_not_jog_before_its_target()
+	{
+		var (cleaned, _) = DiagramPreprocessor.Process(
+			"""
+			erDiagram
+			    USER ||--o{ POST : writes
+			    POST ||--o{ COMMENT : has
+			    USER ||--o{ COMMENT : makes
+			    POST }o--o{ TAG : tagged
+			    COMMENT }o--o{ TAG : tagged
+			"""
+		);
+		var g = LightweightErLayoutEngine.Layout(ErParser.Parse(MermaidRenderer.PreprocessLines(cleaned)));
+		var bends = g.Relationships.Sum(e => e.Points.Count - 2);
+		bends.Should().BeLessThanOrEqualTo(10, "long edges run straight onto their ports where they can");
+	}
 }

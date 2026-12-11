@@ -47,6 +47,7 @@ internal static class ErEdgeRouter
 		ReduceCrossingsByVariants(graph, results, chains, inputEdges, useSideRouting);
 		SlotHorizontalRuns(graph, results);
 		RemoveTinyJogs(results);
+		StraightenLongRuns(graph, results, inputEdges, useSideRouting);
 		return results;
 	}
 
@@ -147,6 +148,196 @@ internal static class ErEdgeRouter
 
 			if (!improved)
 				break;
+		}
+	}
+
+	/// <summary>
+	/// A long edge rides the virtual column of each layer it crosses, then jogs sideways to its ports. When its vertical run can
+	/// sit on the port's own x (clear of entities, other edges and labels, without adding a crossing) the two jogs go away.
+	/// </summary>
+	private static void StraightenLongRuns(GraphBuffer g, List<EdgeRouter.RoutedEdge> routes, IReadOnlyList<LayoutEdge> input, bool horizontalFlow)
+	{
+		const double clear = 7;
+
+		bool Shares(int a, int b)
+		{
+			var ea = input[routes[a].OriginalIndex];
+			var eb = input[routes[b].OriginalIndex];
+			return ea.Source == eb.Source || ea.Target == eb.Target || ea.Source == eb.Target || ea.Target == eb.Source;
+		}
+
+		bool HitsNode(List<LayoutPoint> pts)
+		{
+			for (var n = 0; n < g.RealNodeCount; n++)
+			{
+				double x0 = g.X[n] - 4, x1 = g.X[n] + g.NodeWidths[n] + 4, y0 = g.Y[n] - 4, y1 = g.Y[n] + g.NodeHeights[n] + 4;
+				if (pts[0].X >= x0 && pts[0].X <= x1 && pts[0].Y >= y0 && pts[0].Y <= y1)
+					continue;
+				if (pts[^1].X >= x0 && pts[^1].X <= x1 && pts[^1].Y >= y0 && pts[^1].Y <= y1)
+					continue;
+				for (var k = 1; k + 1 < pts.Count; k++)
+				{
+					double sx0 = Math.Min(pts[k].X, pts[k + 1].X), sx1 = Math.Max(pts[k].X, pts[k + 1].X);
+					double sy0 = Math.Min(pts[k].Y, pts[k + 1].Y), sy1 = Math.Max(pts[k].Y, pts[k + 1].Y);
+					if (sx1 > x0 && sx0 < x1 && sy1 > y0 && sy0 < y1)
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		// parallel runs of two routes that sit closer than `clear` and overlap read as one line
+		bool Merges(List<LayoutPoint> a, List<LayoutPoint> b, bool interiorOnly)
+		{
+			for (var i = 0; i + 1 < a.Count; i++)
+			{
+				for (var j = 0; j + 1 < b.Count; j++)
+				{
+					if (interiorOnly && (i == 0 || j == 0 || i + 2 >= a.Count || j + 2 >= b.Count))
+						continue;
+					bool av = Math.Abs(a[i].X - a[i + 1].X) < 0.01, bv = Math.Abs(b[j].X - b[j + 1].X) < 0.01;
+					if (av != bv)
+						continue;
+					var (ac, a0, a1) = av
+						? (a[i].X, Math.Min(a[i].Y, a[i + 1].Y), Math.Max(a[i].Y, a[i + 1].Y))
+						: (a[i].Y, Math.Min(a[i].X, a[i + 1].X), Math.Max(a[i].X, a[i + 1].X));
+					var (bc, b0, b1) = bv
+						? (b[j].X, Math.Min(b[j].Y, b[j + 1].Y), Math.Max(b[j].Y, b[j + 1].Y))
+						: (b[j].Y, Math.Min(b[j].X, b[j + 1].X), Math.Max(b[j].X, b[j + 1].X));
+					if (Math.Abs(ac - bc) < clear && Math.Min(a1, b1) - Math.Max(a0, b0) > 6)
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		(double W, double H) LabelSize(int idx)
+		{
+			var e = input[routes[idx].OriginalIndex];
+			return horizontalFlow ? (e.LabelHeight, e.LabelWidth) : (e.LabelWidth, e.LabelHeight);
+		}
+
+		// the moved route may not run through another edge's label
+		bool HitsLabel(int other, List<LayoutPoint> pts)
+		{
+			if (routes[other].LabelPosition is not { } lp)
+				return false;
+			var (w, h) = LabelSize(other);
+			double x0 = lp.X - (w / 2) - 2, x1 = lp.X + (w / 2) + 2, y0 = lp.Y - (h / 2) - 2, y1 = lp.Y + (h / 2) + 2;
+			for (var k = 0; k + 1 < pts.Count; k++)
+			{
+				if (
+					Math.Max(pts[k].X, pts[k + 1].X) > x0 && Math.Min(pts[k].X, pts[k + 1].X) < x1 && Math.Max(pts[k].Y, pts[k + 1].Y) > y0 && Math.Min(
+						pts[k].Y,
+						pts[k + 1].Y
+					) < y1
+				)
+					return true;
+			}
+
+			return false;
+		}
+
+		bool LabelClear(int idx, LayoutPoint at)
+		{
+			var (w, h) = LabelSize(idx);
+			double x0 = at.X - (w / 2) - 2, x1 = at.X + (w / 2) + 2, y0 = at.Y - (h / 2) - 2, y1 = at.Y + (h / 2) + 2;
+			for (var n = 0; n < g.RealNodeCount; n++)
+			{
+				if (x1 > g.X[n] && x0 < g.X[n] + g.NodeWidths[n] && y1 > g.Y[n] && y0 < g.Y[n] + g.NodeHeights[n])
+					return false;
+			}
+
+			for (var o = 0; o < routes.Count; o++)
+			{
+				if (o == idx)
+					continue;
+				if (routes[o].LabelPosition is { } lp)
+				{
+					var (ow, oh) = LabelSize(o);
+					if (x1 + 4 > lp.X - (ow / 2) && x0 - 4 < lp.X + (ow / 2) && y1 + 4 > lp.Y - (oh / 2) && y0 - 4 < lp.Y + (oh / 2))
+						return false;
+				}
+
+				var pts = routes[o].Points;
+				for (var k = 0; k + 1 < pts.Count; k++)
+				{
+					if (
+						Math.Max(pts[k].X, pts[k + 1].X) > x0 && Math.Min(pts[k].X, pts[k + 1].X) < x1 && Math.Max(pts[k].Y, pts[k + 1].Y) > y0 && Math.Min(
+							pts[k].Y,
+							pts[k + 1].Y
+						) < y1
+					)
+						return false;
+				}
+			}
+
+			return true;
+		}
+
+		for (var pass = 0; pass < 2; pass++)
+		{
+			var changed = false;
+			for (var ri = 0; ri < routes.Count; ri++)
+			{
+				var r = routes[ri];
+				if (r.Points.Count < 6 || r.OriginalIndex >= input.Count)
+					continue;
+				var pts = r.Points;
+				var crossBefore = Crossings(ri, pts);
+				var done = false;
+				for (var i = 1; i + 2 < pts.Count && !done; i++)
+				{
+					if (Math.Abs(pts[i].X - pts[i + 1].X) > 0.01 || Math.Abs(pts[i].Y - pts[i + 1].Y) < 1)
+						continue;
+					foreach (var xt in new[] { pts[^1].X, pts[0].X })
+					{
+						if (Math.Abs(xt - pts[i].X) < 0.5)
+							continue;
+						List<LayoutPoint> moved = [.. pts];
+						moved[i] = new LayoutPoint(xt, pts[i].Y);
+						moved[i + 1] = new LayoutPoint(xt, pts[i + 1].Y);
+						moved = Simplify(moved);
+						if (moved.Count >= pts.Count || HitsNode(moved) || Crossings(ri, moved) > crossBefore)
+							continue;
+						var merges = false;
+						for (var o = 0; o < routes.Count && !merges; o++)
+							merges = o != ri && (Merges(moved, routes[o].Points, Shares(ri, o)) || HitsLabel(o, moved));
+						if (merges)
+							continue;
+						var label = r.LabelPosition;
+						var oldX = pts[i].X;
+						var labelMoves = label is { } lp && Math.Abs(lp.X - oldX) < 0.5 && lp.Y >= Math.Min(pts[i].Y, pts[i + 1].Y) - 1 && lp.Y <= Math.Max(
+							pts[i].Y,
+							pts[i + 1].Y
+						) + 1;
+						if (labelMoves && !LabelClear(ri, new LayoutPoint(xt, label!.Value.Y)))
+							continue;
+						r.ReplacePoints(moved);
+						if (label is { } keep)
+							r.SetLabelPosition(labelMoves ? new LayoutPoint(xt, keep.Y) : keep);
+						done = changed = true;
+						break;
+					}
+				}
+			}
+
+			if (!changed)
+				break;
+		}
+
+		int Crossings(int idx, List<LayoutPoint> pts)
+		{
+			var n = 0;
+			for (var o = 0; o < routes.Count; o++)
+			{
+				if (o != idx && !Shares(idx, o) && PathsCross(pts, routes[o].Points))
+					n++;
+			}
+
+			return n;
 		}
 	}
 
