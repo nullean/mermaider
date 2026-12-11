@@ -265,6 +265,7 @@ public static class HierarchicalLayout
 		{
 			ReduceCrossingsBySwaps(root.Nodes, input, PathOf);
 			CentreFansUnderParents(root.Nodes, root.Groups, input, options);
+			ClearGroupShadows(root.Nodes, root.Groups, input, options);
 		}
 		var moved = root.Nodes.Where(kv => before[kv.Key] != kv.Value).Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
 
@@ -419,6 +420,81 @@ public static class HierarchicalLayout
 
 			var i = roots.IndexOf(box);
 			roots[i] = Shift(box, dx, dy);
+		}
+	}
+
+	/// <summary>
+	/// A node that sits in the cross-axis shadow of a subgraph lying between it and some of its other targets would have to send
+	/// those edges past the subgraph's border. It slides sideways, to the nearer side, until it clears the subgraph, provided
+	/// the moved node stays clear of every other box. (mermaid.js places such a hub just beside the subgraph.)
+	/// </summary>
+	private static void ClearGroupShadows(
+		Dictionary<string, (double X, double Y, double W, double H)> nodes,
+		List<GroupRect> roots,
+		LayoutGraph input,
+		LayoutOptions options
+	)
+	{
+		var vertical = input.Direction is LayoutDirection.TD or LayoutDirection.BT;
+		var sign = input.Direction is LayoutDirection.BT or LayoutDirection.RL ? -1 : 1;
+
+		double Flow(double x, double y, double w, double h) => sign * (vertical ? y + (h / 2) : x + (w / 2));
+
+		var rootGroupOf = roots.SelectMany(g => g.NodeIds.Select(n => (n, g))).ToDictionary(t => t.n, t => t.g, StringComparer.Ordinal);
+		var targetsOf = input
+			.Edges
+			.Where(e => e.Source != e.Target && e.SourceGroup is null && e.TargetGroup is null && nodes.ContainsKey(e.Source) && nodes.ContainsKey(e.Target))
+			.GroupBy(e => e.Source, StringComparer.Ordinal)
+			.ToDictionary(g => g.Key, g => g.Select(e => e.Target).Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+		var spacing = options.NodeSpacing;
+
+		foreach (var id in nodes.Keys.Where(k => !rootGroupOf.ContainsKey(k) && targetsOf.ContainsKey(k)).ToList())
+		{
+			var r = nodes[id];
+			var rFlow = Flow(r.X, r.Y, r.W, r.H);
+			foreach (var g in roots)
+			{
+				var gFlow = Flow(g.X, g.Y, g.W, g.H);
+				var gLo = vertical ? g.X : g.Y;
+				var gHi = vertical ? g.X + g.W : g.Y + g.H;
+				var lo = vertical ? r.X : r.Y;
+				var hi = vertical ? r.X + r.W : r.Y + r.H;
+				// the node is above (before) the subgraph and overlaps it across the flow...
+				if (gFlow <= rFlow || hi <= gLo || lo >= gHi)
+					continue;
+				// ...and one of its targets lies beyond the subgraph, outside it
+				var beyond = targetsOf[id].Any(t =>
+				{
+					if (g.NodeIds.Contains(t))
+						return false;
+					var q = nodes[t];
+					return Flow(q.X, q.Y, q.W, q.H) > gFlow + ((vertical ? g.H : g.W) / 2);
+				});
+				if (!beyond)
+					continue;
+				var toHigh = gHi + (spacing / 2) - lo;
+				var toLow = gLo - (spacing / 2) - hi;
+				foreach (var shift in new[] { toHigh, toLow }.OrderBy(Math.Abs))
+				{
+					var nx = vertical ? r.X + shift : r.X;
+					var ny = vertical ? r.Y : r.Y + shift;
+					if (nx < 0 || ny < 0)
+						continue;
+
+					bool Hits(double x, double y, double w, double h) =>
+						nx < x + w + (spacing / 2) && nx + r.W > x - (spacing / 2) && ny < y + h + (spacing / 2) && ny + r.H > y - (spacing / 2);
+
+					var free = nodes.Where(kv => kv.Key != id).All(kv => !Hits(kv.Value.X, kv.Value.Y, kv.Value.W, kv.Value.H)) && roots.All(
+						q => !Hits(q.X, q.Y, q.W, q.H)
+					);
+					if (!free)
+						continue;
+					nodes[id] = (nx, ny, r.W, r.H);
+					r = nodes[id];
+					rFlow = Flow(r.X, r.Y, r.W, r.H);
+					break;
+				}
+			}
 		}
 	}
 

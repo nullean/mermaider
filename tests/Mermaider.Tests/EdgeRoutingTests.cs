@@ -214,4 +214,61 @@ public class EdgeRoutingTests
 		mail.Points[0].X.Should().BeApproximately(jobs.X + jobs.Width, 1.5, "it leaves through the right side of Jobs");
 		mail.Points[0].Y.Should().BeApproximately(jobs.Y + (jobs.Height / 2), 1.5, "at the middle of that side");
 	}
+
+	private const string HubDiagram =
+		"""
+		flowchart TB
+		    hub[Gateway]
+		    subgraph a[Team A]
+		        a1[A1]
+		        a2[A2]
+		    end
+		    subgraph b[Team B]
+		        b1[B1]
+		        b2[B2]
+		    end
+		    subgraph c[Team C]
+		        c1[C1]
+		        c2[C2]
+		    end
+		    hub --> a1
+		    hub --> a2
+		    hub --> b1
+		    hub --> b2
+		    hub --> c1
+		    hub --> c2
+		    a1 --> b1
+		    b2 --> c1
+		""";
+
+	// A node that sends edges past a subgraph does not sit above it: it moves aside, as mermaid.js places it, so those edges
+	// do not have to run down the subgraph's border.
+	[Test]
+	public void A_hub_sits_beside_the_group_its_edges_pass()
+	{
+		var g = Layout(HubDiagram);
+		var hub = Node(g, "hub");
+		var teamA = g.Groups.Single(x => x.Id == "a");
+		(hub.X >= teamA.X + teamA.Width || hub.X + hub.Width <= teamA.X).Should().BeTrue("the hub clears Team A across the flow");
+	}
+
+	// No line runs through a box it does not start or end at.
+	[Test]
+	public void No_line_runs_through_an_unrelated_box()
+	{
+		var g = Layout(HubDiagram);
+		foreach (var e in g.Edges)
+		{
+			for (var i = 0; i + 1 < e.Points.Count; i++)
+			{
+				double x0 = Math.Min(e.Points[i].X, e.Points[i + 1].X), x1 = Math.Max(e.Points[i].X, e.Points[i + 1].X);
+				double y0 = Math.Min(e.Points[i].Y, e.Points[i + 1].Y), y1 = Math.Max(e.Points[i].Y, e.Points[i + 1].Y);
+				foreach (var n in g.Nodes.Where(n => n.Id != e.Source && n.Id != e.Target))
+				{
+					var hit = x1 > n.X + 1 && x0 < n.X + n.Width - 1 && y1 > n.Y + 1 && y0 < n.Y + n.Height - 1;
+					hit.Should().BeFalse($"{e.Source}->{e.Target} must not cross {n.Id}");
+				}
+			}
+		}
+	}
 }

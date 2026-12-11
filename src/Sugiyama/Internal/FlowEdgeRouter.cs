@@ -191,7 +191,7 @@ internal static class FlowEdgeRouter
 			polylines[p.Edge.Index] = ReduceBends(polylines[p.Edge.Index], p, boxes, groups);
 		foreach (var p in plans.Where(p => p.Fixed is not null))
 			polylines[p.Edge.Index] = Straighten(polylines[p.Edge.Index], p, plans, groups);
-		UniformJogs(plans, polylines);
+		UniformJogs(plans, polylines, boxes, groups);
 		MinimiseTurns(plans, polylines, boxes, groups);
 		SeparateLanes(plans, polylines, boxes, groups);
 
@@ -1438,7 +1438,7 @@ internal static class FlowEdgeRouter
 
 	// Z-bends between the same two layers jog at one shared coordinate (a bus line in the gap), so fans and merges look
 	// uniform and mirror-symmetric instead of each jogging at its own height.
-	private static void UniformJogs(List<Plan> plans, Dictionary<int, List<LayoutPoint>> polylines)
+	private static void UniformJogs(List<Plan> plans, Dictionary<int, List<LayoutPoint>> polylines, IReadOnlyList<Box> boxes, IReadOnlyList<GroupBox> groups)
 	{
 		var zs = new List<(Plan Plan, bool Vertical)>();
 		foreach (var p in plans)
@@ -1529,9 +1529,13 @@ internal static class FlowEdgeRouter
 			{
 				var pts = polylines[plan.Edge.Index];
 				var at = lane[plan.Edge.Index];
-				polylines[plan.Edge.Index] = vertical
+				List<LayoutPoint> moved = vertical
 					? [pts[0], new LayoutPoint(pts[1].X, at), new LayoutPoint(pts[2].X, at), pts[3]]
 					: [pts[0], new LayoutPoint(at, pts[1].Y), new LayoutPoint(at, pts[2].Y), pts[3]];
+				// a lane that would run through a box is not taken: the route keeps the lane it had
+				if (ValidatePath(plan, pts.ToList(), boxes, groups) is not null && ValidatePath(plan, moved.ToList(), boxes, groups) is null)
+					continue;
+				polylines[plan.Edge.Index] = moved;
 			}
 
 			// Two jogs on neighbouring lanes whose end run of the upper one and start run of the lower one would sit on the
