@@ -28,6 +28,7 @@ int mermaider_abi_version(void);
  *   font monoFont fontSize                          strings ("Inter", "ui-monospace", "14px")
  *   style       "quiet" | "blueprint" | "tonal"
  *   gradient transparent roundedEdges               booleans
+ *   resolveColors                                   boolean: literal colours, no var() / color-mix()
  *   tint padding nodeSpacing layerSpacing           numbers
  *   elevation   0 to 2
  *   motion      "calm" | "crisp" | "still"          for a diagram with an `animate` block

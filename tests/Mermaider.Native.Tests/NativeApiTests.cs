@@ -40,6 +40,14 @@ public class NativeApiTests
 	}
 
 	[Test]
+	public void ResolveColors_leaves_no_color_mix_in_a_static_or_an_animated_diagram()
+	{
+		NativeApi.RenderSvg("graph LR\n  A-->B", null).Should().Contain("color-mix(");
+		NativeApi.RenderSvg("graph LR\n  A-->B", """{"resolveColors":true}""").Should().NotContain("color-mix(").And.NotContain("var(");
+		NativeApi.RenderSvg(Animated, """{"resolveColors":true}""").Should().Contain("@keyframes").And.NotContain("color-mix(");
+	}
+
+	[Test]
 	public void The_motion_and_the_mode_are_options_and_a_mistake_in_them_is_an_error()
 	{
 		NativeApi.RenderSvg(Animated, """{"motion":"still","mode":"once"}""").Should().NotBeNullOrEmpty();

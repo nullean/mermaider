@@ -22,7 +22,7 @@ void  mermaider_free(void *memory);                                  /* give bac
 
 `options_json` is a JSON object or NULL. Keys: `theme` (a built-in theme name, the base), colours `bg fg line accent muted
 surface border default success failure warning info`, `dataPalette`, `font monoFont fontSize`, `style`
-(`quiet blueprint tonal`), `gradient transparent roundedEdges`, `tint padding nodeSpacing layerSpacing`, `elevation` 0 to 2, and for a diagram with an
+(`quiet blueprint tonal`), `gradient transparent roundedEdges resolveColors`, `tint padding nodeSpacing layerSpacing`, `elevation` 0 to 2, and for a diagram with an
 `animate` block `motion` (`calm crisp still`) and `mode` (`loop once scrub`).
 
 ## Gotchas
