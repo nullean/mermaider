@@ -686,7 +686,8 @@ internal static class FlowEdgeRouter
 					var afterLen = horizontal ? moved[near].X - pts[far].X : moved[near].Y - pts[far].Y;
 					if (Math.Sign(beforeLen) != Math.Sign(afterLen) || Math.Abs(afterLen) < 10)
 						continue;
-					if (ValidatePath(p, moved, boxes, groups) is null)
+					// a route that already breaks a rule (it passes a title) is not held to it for a nudge of a couple of pixels
+					if (ValidatePath(p, pts.ToList(), boxes, groups) is not null && ValidatePath(p, moved, boxes, groups) is null)
 						continue;
 					var clash = false;
 					for (var k = Math.Min(a, i) - 1; k <= Math.Max(b, i + 1) && !clash; k++)
