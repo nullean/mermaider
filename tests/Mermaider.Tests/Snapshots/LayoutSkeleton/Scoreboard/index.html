@@ -89,7 +89,17 @@
   runs.forEach(function (r) {
     [selA, selB].forEach(function (s) { var o = document.createElement('option'); o.value = o.textContent = r.label; s.appendChild(o); });
   });
-  if (runs.length) { selA.value = runs[0].label; selB.value = runs[runs.length - 1].label; }
+  if (runs.length) {
+    // side B is the latest run; side A is the earliest run that covers the most of the same diagrams, so every kind has something to compare against
+    var last = runs[runs.length - 1], lastSlugs = {};
+    last.rows.forEach(function (r) { lastSlugs[r.Slug] = 1; });
+    var best = runs[0], bestN = -1;
+    runs.forEach(function (r) {
+      var n = r.rows.filter(function (x) { return lastSlugs[x.Slug]; }).length;
+      if (n > bestN) { best = r; bestN = n; }
+    });
+    selA.value = best.label; selB.value = last.label;
+  }
   [selA, selB, selKind].forEach(function (s) { s.addEventListener('change', render); });
 
   function fmt(m, v) { return v == null ? '–' : (m.pct ? Math.round(v * 100) + '%' : String(v)); }
