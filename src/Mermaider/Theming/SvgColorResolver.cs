@@ -17,8 +17,7 @@ public static class SvgColorResolver
 	/// <summary>Resolves every <c>var()</c> and <c>color-mix()</c> in <paramref name="svg"/> to a literal colour.</summary>
 	public static string Resolve(string svg)
 	{
-		if (svg is null)
-			throw new ArgumentNullException(nameof(svg));
+		ArgumentNullException.ThrowIfNull(svg);
 		if (svg.IndexOf("var(", StringComparison.Ordinal) < 0 && svg.IndexOf("color-mix(", StringComparison.Ordinal) < 0)
 			return svg;
 
@@ -42,8 +41,13 @@ public static class SvgColorResolver
 				break;
 			}
 
-			var expression = svg.Substring(next, end - next + 1);
-			_ = sb.Append(resolver.TryEvaluate(expression, 0, out var color) ? Format(color) : expression);
+			var expression = svg[next..(end + 1)];
+			if (resolver.TryEvaluate(expression, 0, out var color))
+				_ = sb.Append(Format(color));
+			else if (resolver.TryResolveLiteral(expression, out var literal))
+				_ = sb.Append(literal);
+			else
+				_ = sb.Append(expression);
 			i = end + 1;
 		}
 
@@ -113,8 +117,8 @@ public static class SvgColorResolver
 					break;
 			}
 
-			var name = svg.Substring(nameStart, nameEnd - nameStart);
-			var value = svg.Substring(valueStart, q - valueStart).Trim();
+			var name = svg[nameStart..nameEnd];
+			var value = svg[valueStart..q].Trim();
 			if (value.Length > 0)
 			{
 				if (map.TryGetValue(name, out var existing) && existing != value)
@@ -150,8 +154,8 @@ public static class SvgColorResolver
 	private sealed class Evaluator
 	{
 		private readonly Dictionary<string, string> _properties;
-		private readonly Dictionary<string, Rgba?> _memo = new(StringComparer.Ordinal);
-		private readonly HashSet<string> _active = new(StringComparer.Ordinal);
+		private readonly Dictionary<string, Rgba?> _memo = [with(StringComparer.Ordinal)];
+		private readonly HashSet<string> _active = [with(StringComparer.Ordinal)];
 
 		internal Evaluator(Dictionary<string, string> properties) => _properties = properties;
 
@@ -163,10 +167,29 @@ public static class SvgColorResolver
 				return false;
 
 			if (text.StartsWith("var(", StringComparison.Ordinal) && MatchParen(text, 0) == text.Length - 1)
-				return EvaluateVar(text.Substring(4, text.Length - 5), depth, out color);
+				return EvaluateVar(text[4..^1], depth, out color);
 			if (text.StartsWith("color-mix(", StringComparison.Ordinal) && MatchParen(text, 0) == text.Length - 1)
-				return EvaluateMix(text.Substring(10, text.Length - 11), depth, out color);
+				return EvaluateMix(text[10..^1], depth, out color);
 			return TryParseLiteral(text, out color);
+		}
+
+		/// <summary>
+		/// A plain <c>var(--name)</c> that is not a colour (a font size, say) becomes its declared value, provided that
+		/// value holds no further expressions.
+		/// </summary>
+		internal bool TryResolveLiteral(string expression, out string literal)
+		{
+			literal = "";
+			if (!expression.StartsWith("var(", StringComparison.Ordinal) || MatchParen(expression, 0) != expression.Length - 1)
+				return false;
+			var parts = SplitTopLevel(expression[4..^1]);
+			if (parts.Count != 1 || !_properties.TryGetValue(parts[0].Trim(), out var value))
+				return false;
+			value = value.Trim();
+			if (value.Length == 0 || value.Contains("var(", StringComparison.Ordinal) || value.Contains("color-mix(", StringComparison.Ordinal))
+				return false;
+			literal = value;
+			return true;
 		}
 
 		private bool EvaluateVar(string args, int depth, out Rgba color)
@@ -212,7 +235,7 @@ public static class SvgColorResolver
 			if (parts.Count > 1)
 			{
 				var comma = args.IndexOf(',');
-				return TryEvaluate(args.Substring(comma + 1), depth + 1, out color);
+				return TryEvaluate(args[(comma + 1)..], depth + 1, out color);
 			}
 
 			return false;
@@ -247,8 +270,8 @@ public static class SvgColorResolver
 					wa = 100 - y;
 					break;
 				default:
-					wa = aWeight!.Value;
-					wb = bWeight!.Value;
+					wa = aWeight.Value;
+					wb = bWeight.Value;
 					break;
 			}
 
@@ -283,15 +306,15 @@ public static class SvgColorResolver
 			text = text.Trim();
 			color = text;
 			weight = null;
-			if (!text.EndsWith("%", StringComparison.Ordinal))
+			if (!text.EndsWith('%'))
 				return text.Length > 0;
 
 			var cut = text.LastIndexOf(' ');
-			var number = cut < 0 ? text.Substring(0, text.Length - 1) : text.Substring(cut + 1, text.Length - cut - 2);
+			var number = cut < 0 ? text[..^1] : text[(cut + 1)..^1];
 			if (!double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var w) || !double.IsFinite(w) || w < 0 || w > 100)
 				return false;
 			weight = w;
-			color = cut < 0 ? "" : text.Substring(0, cut).Trim();
+			color = cut < 0 ? "" : text[..cut].Trim();
 			return color.Length > 0;
 		}
 
@@ -308,12 +331,12 @@ public static class SvgColorResolver
 					depth--;
 				else if (args[i] == ',' && depth == 0)
 				{
-					parts.Add(args.Substring(start, i - start));
+					parts.Add(args[start..i]);
 					start = i + 1;
 				}
 			}
 
-			parts.Add(args.Substring(start));
+			parts.Add(args[start..]);
 			return parts;
 		}
 	}
@@ -331,8 +354,8 @@ public static class SvgColorResolver
 			return TryParseHex(text.AsSpan(1), out color);
 
 		var open = text.IndexOf('(');
-		if (open > 0 && text[text.Length - 1] == ')')
-			return TryParseFunction(text.Substring(0, open).Trim().ToLowerInvariant(), text.Substring(open + 1, text.Length - open - 2), out color);
+		if (open > 0 && text[^1] == ')')
+			return TryParseFunction(text[..open].Trim().ToLowerInvariant(), text[(open + 1)..^1], out color);
 
 		if (NamedColors.TryGetValue(text.ToLowerInvariant(), out var hex))
 			return TryParseHex(hex.AsSpan(1), out color);
@@ -348,7 +371,8 @@ public static class SvgColorResolver
 				return false;
 		}
 
-		int H(char ch) => Convert.ToInt32(ch.ToString(), 16);
+		static int H(char ch) => Convert.ToInt32(ch.ToString(), 16);
+
 		switch (hex.Length)
 		{
 			case 3:
@@ -376,12 +400,12 @@ public static class SvgColorResolver
 		if (tokens.Length is not (3 or 4))
 			return false;
 
-		double Number(string token, double percentScale)
+		static double Number(string token, double percentScale)
 		{
-			var isPercent = token.EndsWith("%", StringComparison.Ordinal);
-			var raw = isPercent ? token.Substring(0, token.Length - 1) : token;
+			var isPercent = token.EndsWith('%');
+			var raw = isPercent ? token[..^1] : token;
 			if (raw.EndsWith("deg", StringComparison.Ordinal))
-				raw = raw.Substring(0, raw.Length - 3);
+				raw = raw[..^3];
 			if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || !double.IsFinite(v))
 				throw new FormatException();
 			return isPercent ? v / 100 * percentScale : v;
@@ -399,8 +423,8 @@ public static class SvgColorResolver
 				case "hsl":
 				case "hsla":
 					var h = ((Number(tokens[0], 360) % 360) + 360) % 360 / 360;
-					var s = Math.Clamp(Number(tokens[1], 1) / (tokens[1].EndsWith("%", StringComparison.Ordinal) ? 1 : 100), 0, 1);
-					var l = Math.Clamp(Number(tokens[2], 1) / (tokens[2].EndsWith("%", StringComparison.Ordinal) ? 1 : 100), 0, 1);
+					var s = Math.Clamp(Number(tokens[1], 1) / (tokens[1].EndsWith('%') ? 1 : 100), 0, 1);
+					var l = Math.Clamp(Number(tokens[2], 1) / (tokens[2].EndsWith('%') ? 1 : 100), 0, 1);
 					color = FromHsl(h, s, l, alpha);
 					return true;
 				default:

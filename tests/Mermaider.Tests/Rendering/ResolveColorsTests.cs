@@ -19,15 +19,16 @@ public class ResolveColorsTests
 	[Test]
 	public void Var_fallback_is_used_when_the_property_is_unset()
 	{
-		SvgColorResolver.Resolve("""<svg style="--bg:#FFFFFF"><rect fill="var(--accent, var(--bg))"/></svg>""")
-			.Should().Contain("fill=\"#FFFFFF\"");
+		SvgColorResolver.Resolve("""<svg style="--bg:#FFFFFF"><rect fill="var(--accent, var(--bg))"/></svg>""").Should().Contain("fill=\"#FFFFFF\"");
 	}
 
 	[Test]
 	public void Mix_with_transparent_keeps_the_colour_and_scales_alpha()
 	{
-		SvgColorResolver.Resolve("""<svg style="--fg:#102030"><rect fill="color-mix(in srgb, var(--fg) 12%, transparent)"/></svg>""")
-			.Should().Contain("fill=\"rgba(16,32,48,0.12)\"");
+		SvgColorResolver
+			.Resolve("""<svg style="--fg:#102030"><rect fill="color-mix(in srgb, var(--fg) 12%, transparent)"/></svg>""")
+			.Should()
+			.Contain("fill=\"rgba(16,32,48,0.12)\"");
 	}
 
 	[Test]
