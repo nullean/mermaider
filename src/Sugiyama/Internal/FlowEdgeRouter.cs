@@ -703,6 +703,58 @@ internal static class FlowEdgeRouter
 				}
 			}
 		}
+
+		// A run that leaves a box or arrives at one needs MinEnd of straight line before the first turn. Where a channel hugs the
+		// box, the channel slides back to leave that room, when the route stays valid and clear.
+		foreach (var p in plans.Where(p => p.Fixed is null).OrderBy(p => p.Edge.Index))
+		{
+			var pts = polylines[p.Edge.Index];
+			if (pts.Count < 4)
+				continue;
+			foreach (var atEnd in new[] { false, true })
+			{
+				var n = pts.Count;
+				var (tip, corner, a, b, beyond) = atEnd ? (n - 1, n - 2, n - 3, n - 2, n - 4) : (0, 1, 1, 2, 3);
+				if (beyond < 0 || beyond >= n)
+					continue;
+				var run = Math.Abs(pts[corner].X - pts[tip].X) + Math.Abs(pts[corner].Y - pts[tip].Y);
+				if (run >= MinEnd - 0.5)
+					continue;
+				var vertical = Math.Abs(pts[corner].X - pts[tip].X) < 0.5;
+				var sign = vertical ? Math.Sign(pts[corner].Y - pts[tip].Y) : Math.Sign(pts[corner].X - pts[tip].X);
+				if (sign == 0)
+					continue;
+				var d = sign * (MinEnd + 0.5 - run);
+				var moved = pts.ToList();
+				if (atEnd)
+				{
+					// the channel (points n-3 and n-2) slides away from the tip: against the sign
+					moved[n - 3] = vertical ? new LayoutPoint(pts[n - 3].X, pts[n - 3].Y - d) : new LayoutPoint(pts[n - 3].X - d, pts[n - 3].Y);
+					moved[n - 2] = vertical ? new LayoutPoint(pts[n - 2].X, pts[n - 2].Y - d) : new LayoutPoint(pts[n - 2].X - d, pts[n - 2].Y);
+				}
+				else
+				{
+					moved[1] = vertical ? new LayoutPoint(pts[1].X, pts[1].Y + d) : new LayoutPoint(pts[1].X + d, pts[1].Y);
+					moved[2] = vertical ? new LayoutPoint(pts[2].X, pts[2].Y + d) : new LayoutPoint(pts[2].X + d, pts[2].Y);
+				}
+
+				// the run next to the channel keeps its direction and stays long enough to read as a turn
+				var nb = atEnd ? n - 4 : 3;
+				var anchor = atEnd ? n - 3 : 2;
+				var before = vertical ? pts[anchor].Y - pts[nb].Y : pts[anchor].X - pts[nb].X;
+				var after = vertical ? moved[anchor].Y - pts[nb].Y : moved[anchor].X - pts[nb].X;
+				if (Math.Sign(before) != Math.Sign(after) || Math.Abs(after) < 10)
+					continue;
+				if (ValidatePath(p, pts.ToList(), boxes, groups) is not null && ValidatePath(p, moved, boxes, groups) is null)
+					continue;
+				var clash = false;
+				for (var k = 0; k + 1 < moved.Count && !clash; k++)
+					clash = Clashes(p.Edge.Index, moved, k);
+				if (clash)
+					continue;
+				polylines[p.Edge.Index] = pts = moved;
+			}
+		}
 	}
 
 	// An edge written against a subgraph attaches to the subgraph's border rather than to the inner node it was mapped to.
