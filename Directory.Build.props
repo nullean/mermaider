@@ -37,6 +37,12 @@
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
   </PropertyGroup>
 
+  <!-- the net7.0 target is deliberate (see above); the 11.x BCL packages it pulls in warn that .NET 7 is out of support
+       even though their netstandard2.0 assets work, and TreatWarningsAsErrors would turn that into a failure -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net7.0'">
+    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
+  </PropertyGroup>
+
   <!-- Package metadata, shared by every packable project; each project adds its Description and PackageTags -->
   <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\','/').Contains('/src/'))">
     <Authors>Nullean and contributors</Authors>
