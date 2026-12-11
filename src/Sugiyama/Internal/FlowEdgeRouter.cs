@@ -431,20 +431,18 @@ internal static class FlowEdgeRouter
 			var (lo, hi) = Usable(b, alongX);
 			var sorted = list.OrderBy(i => i.Key).ThenBy(i => i.Plan.Edge.Index).ToList();
 			var pos = sorted.Select(i => b.Outline == PortOutline.Centre ? (lo + hi) / 2 : Math.Clamp(i.Key, lo, hi)).ToArray();
-			if (b.Outline != PortOutline.Centre && pos.Length > 1 && Bunched(pos, lo, hi))
+			if (b.Outline != PortOutline.Centre)
 			{
-				// several edges crowd one side: they take even slots across it (two sit a third in from each end, and so on),
-				// in the order of the places they come from so they do not cross. An edge already within a few pixels of its
-				// slot keeps its straight run.
-				for (var i = 0; i < pos.Length; i++)
-				{
-					var slot = lo + ((hi - lo) * (i + 1) / (pos.Length + 1));
-					pos[i] = Math.Abs(sorted[i].Key - slot) <= 6 ? Math.Clamp(sorted[i].Key, lo, hi) : slot;
-				}
+				// ports that crowd a side (all arriving, or all leaving) are pushed apart as little as it takes to read as separate arrows (24px, or an even
+				// share of a narrow side), so an edge keeps as much of its straight run as it can
+				Separate(
+					pos,
+					lo,
+					hi,
+					pos.Length > 1 && sorted.All(i => i.IsSource == sorted[0].IsSource) && Bunched(pos, lo, hi) ? Math.Min(18, (hi - lo) / pos.Length) : 14
+				);
 			}
 
-			if (b.Outline != PortOutline.Centre)
-				Separate(pos, lo, hi, 14);
 			var origin = alongX ? b.X : b.Y;
 			var size = alongX ? b.W : b.H;
 			for (var i = 0; i < sorted.Count; i++)
@@ -612,7 +610,7 @@ internal static class FlowEdgeRouter
 		if (!vertical && !horizontal)
 			return pts;
 		var jog = vertical ? Math.Abs(pts[0].X - pts[3].X) : Math.Abs(pts[0].Y - pts[3].Y);
-		if (jog is < 0.5 or > 16)
+		if (jog is < 0.5 or > 40)
 			return pts;
 		// the target's port moves onto the source's line; failing that, the source's port moves onto the target's line
 		if (vertical)
