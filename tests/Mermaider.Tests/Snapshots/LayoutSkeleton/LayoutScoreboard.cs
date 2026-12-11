@@ -23,7 +23,8 @@ namespace Mermaider.Tests.Snapshots.LayoutSkeleton;
 /// <para>
 /// The site compares any two labels row by row: agreement with mermaid.js (layers, order within a layer, order of sibling
 /// subgraphs), the visual lint count, and the number of corner turns in all routes. mermaid.js references for the corpus
-/// are rendered once with the repo's <c>mmdc</c> install and cached in the gitignored <c>Snapshots/Reference/mermaidjs</c>.
+/// are rendered with the repo's <c>mmdc</c> install and cached in the gitignored <c>Snapshots/Reference/mermaidjs</c>; delete the cache
+/// after updating mermaid-cli. The committed <c>.mjs.ir.txt</c> files are not used here, because a newer mermaid.js can place the same diagram differently.
 /// Without <c>SCOREBOARD_OUT</c> the test does nothing.
 /// </para>
 /// </summary>
@@ -31,7 +32,6 @@ public class LayoutScoreboard
 {
 	private static string Here([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
 
-	private static readonly string IrDir = Path.Combine(Here(), "Reference");
 	private static readonly string MjsDir = Path.Combine(Here(), "..", "Reference", "mermaidjs");
 	private static readonly string CorpusDir = Path.Combine(Here(), "Corpus");
 	private static readonly string SiteTemplate = Path.Combine(Here(), "Scoreboard", "index.html");
@@ -42,15 +42,8 @@ public class LayoutScoreboard
 
 	private static IEnumerable<Case> Corpus()
 	{
-		foreach (var slug in Directory
-			.EnumerateFiles(IrDir, "*.mjs.ir.txt")
-			.Select(p => Path.GetFileName(p)[..^".mjs.ir.txt".Length])
-			.Order(StringComparer.Ordinal))
-		{
-			var ex = DiagramExamples.All.SingleOrDefault(e => e.Slug == slug && e.Category == DiagramCategory.Flowchart);
-			if (ex is not null)
-				yield return new Case(slug, "gallery", ex.Source);
-		}
+		foreach (var ex in DiagramExamples.All.Where(e => e.Category == DiagramCategory.Flowchart).OrderBy(e => e.Slug, StringComparer.Ordinal))
+			yield return new Case(ex.Slug, "gallery", ex.Source);
 
 		foreach (var file in Directory.EnumerateFiles(CorpusDir, "*.mmd").Order(StringComparer.Ordinal))
 			yield return new Case(Path.GetFileNameWithoutExtension(file), "corpus", File.ReadAllText(file));
@@ -147,10 +140,9 @@ public class LayoutScoreboard
 				var (graph, positioned) = Layout(c.Source);
 				var mine = MermaiderGraphSkeletonExtractor.Extract(graph, positioned);
 				var mjsSvg = await MjsSvg(c);
-				var irPath = Path.Combine(IrDir, $"{c.Slug}.mjs.ir.txt");
-				var mjs = c.Kind == "gallery" && File.Exists(irPath)
-					? LayoutSkeleton.Parse(await File.ReadAllTextAsync(irPath))
-					: MermaidJsFlowchartSkeletonExtractor.Extract(mjsSvg, c.Source);
+				// always extracted from a fresh mermaid.js render: the committed IR files come from whichever mermaid.js was installed
+				// when they were generated, and a newer dagre can place the same diagram differently
+				var mjs = MermaidJsFlowchartSkeletonExtractor.Extract(mjsSvg, c.Source);
 
 				await File.WriteAllTextAsync(Path.Combine(runDir, $"{c.Slug}.svg"), MermaidRenderer.RenderSvg(c.Source));
 				await File.WriteAllTextAsync(Path.Combine(outDir, "mjs", $"{c.Slug}.svg"), mjsSvg);
