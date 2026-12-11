@@ -65,7 +65,9 @@ internal static class MermaidRenderPipeline
 			}
 			token.ThrowIfCancellationRequested();
 
-			return SvgSanitizationStage.Apply(rawSvg, options?.SanitizeMode ?? SanitizeMode.Strip, options?.OnSanitized);
+			var svg = SvgSanitizationStage.Apply(rawSvg, options?.SanitizeMode ?? SanitizeMode.Strip, options?.OnSanitized);
+			// after sanitising: the stylesheet allowlist only knows the unresolved lines, and resolved output is plain colours
+			return options?.ResolveColors == true ? SvgColorResolver.Resolve(svg) : svg;
 		}
 		finally
 		{

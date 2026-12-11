@@ -34,6 +34,7 @@ var gradient = true;
 var lenient = false;
 double? tint = null;
 int? elevation = null;
+var resolveColors = false;
 
 for (var i = 0; i < args.Length; i++)
 {
@@ -85,6 +86,9 @@ for (var i = 0; i < args.Length; i++)
 				return UsageError("--tint expects a number between 0.5 and 1.5 (default 1)");
 			tint = t;
 			break;
+		case "--resolve-colors":
+			resolveColors = true;
+			break;
 		case "--elevation":
 			if (i + 1 >= args.Length || !int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out var e) || e is < 0 or > 2)
 				return UsageError("--elevation expects 0 (none), 1 (default) or 2 (adds ambient shadow)");
@@ -130,6 +134,7 @@ var options = BuildOptions(themeName, transparent) with
 	Gradient = gradient,
 	Tint = tint,
 	Elevation = elevation,
+	ResolveColors = resolveColors,
 	ParseMode = lenient ? ParseMode.Lenient : ParseMode.Strict,
 };
 
@@ -254,6 +259,7 @@ static void PrintHelp() =>
 		  --tint <0.5-1.5>        Strength of colour-family tints (default 1)
 		  --elevation <0|1|2>     Shadows: 0 none, 1 default, 2 adds ambient
 		                          (blueprint never draws shadows)
+		  --resolve-colors        Literal colours instead of CSS variables and color-mix(), for non-browser SVG renderers
 		  --list-themes           List available theme names
 		  --version               Show version
 		  -h, --help              Show this help

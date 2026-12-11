@@ -85,6 +85,15 @@ The shadow colour is never a fixed value: it is mixed from the theme. On light p
 
 From the CLI: `--style <quiet|blueprint|tonal>`, `--no-gradient`, `--tint <0.5-1.5>`, `--elevation <0|1|2>`. The CLI rejects out-of-range values with an error.
 
+## Resolved colours for non-browser renderers
+
+The SVG derives its palette with CSS custom properties and `color-mix(in srgb, …)`. Browsers evaluate those; many SVG
+libraries (Svg.Skia, SharpVectors, librsvg pipelines) do not, and paint `color-mix()` fills black. Set
+`RenderOptions.ResolveColors = true` (CLI: `--resolve-colors`) to get literal colours instead: `#RRGGBB`, or
+`rgba(r,g,b,a)` for translucent ones such as shadows. Animated diagrams (`Mermaider.Animate`) honour it too. The cost is
+that the SVG no longer follows CSS variables, so a page cannot restyle it by changing `--bg` / `--fg`. The same pass is
+available on any Mermaider SVG as `SvgColorResolver.Resolve(svg)`.
+
 The accent colour is the "look here" colour in every preset: terminals, decisions, notes, activation bars, the diagram title mark and similar highlights, plus the arrowheads in Blueprint. The full knob table and the rules renderers follow are in [`DESIGN.md`](https://github.com/nullean/mermaider/blob/main/DESIGN.md).
 
 ## Color tokens
