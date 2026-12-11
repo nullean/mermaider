@@ -210,9 +210,27 @@ internal static class FlowEdgeRouter
 
 		static bool Enters(LayoutPoint a, LayoutPoint b, (double X, double Y) n) => ((b.X - a.X) * n.X) + ((b.Y - a.Y) * n.Y) < -0.5;
 
+		// a run through a group's title is worse than any detour: it hides the title
+		int TitleHits(List<LayoutPoint> pts)
+		{
+			var hits = 0;
+			for (var i = 0; i + 1 < pts.Count; i++)
+			{
+				double x0 = Math.Min(pts[i].X, pts[i + 1].X), x1 = Math.Max(pts[i].X, pts[i + 1].X);
+				double y0 = Math.Min(pts[i].Y, pts[i + 1].Y), y1 = Math.Max(pts[i].Y, pts[i + 1].Y);
+				foreach (var g in groups)
+				{
+					if (g.LabelW > 0 && x1 > g.X + 2 && x0 < g.X + g.LabelW && y1 > g.Y + 2 && y0 < g.Y + 28)
+						hits++;
+				}
+			}
+
+			return hits;
+		}
+
 		double Cost(int owner, List<LayoutPoint> pts)
 		{
-			double cost = BendCost * Math.Max(0, pts.Count - 2);
+			double cost = (BendCost * Math.Max(0, pts.Count - 2)) + (TitleCost * TitleHits(pts));
 			for (var i = 0; i + 1 < pts.Count; i++)
 			{
 				cost += Math.Abs(pts[i + 1].X - pts[i].X) + Math.Abs(pts[i + 1].Y - pts[i].Y);
@@ -249,7 +267,7 @@ internal static class FlowEdgeRouter
 		foreach (var p in plans.Where(p => p.Fixed is null && p.Edge.LabelW <= 0).OrderBy(p => p.Edge.Index))
 		{
 			var current = polylines[p.Edge.Index];
-			if (current.Count < 5)
+			if (current.Count < 5 && TitleHits(current) == 0)
 				continue;
 			var a = current[0];
 			var b = current[^1];
@@ -298,12 +316,13 @@ internal static class FlowEdgeRouter
 				candidates.Add(sHorizontal ? [a, new LayoutPoint(b.X, a.Y), b] : [a, new LayoutPoint(a.X, b.Y), b]);
 			}
 
+			var hidesTitle = TitleHits(current) > 0;
 			var best = current;
 			var bestCost = Cost(p.Edge.Index, current);
 			foreach (var raw in candidates)
 			{
 				var c = Simplify(raw);
-				if (c.Count >= current.Count || !Leaves(c[0], c[1], ns) || !Enters(c[^2], c[^1], nt))
+				if ((c.Count >= current.Count && !hidesTitle) || !Leaves(c[0], c[1], ns) || !Enters(c[^2], c[^1], nt))
 					continue;
 				// a stub that is too short to read as a turn
 				if (
@@ -333,6 +352,7 @@ internal static class FlowEdgeRouter
 
 	// Two edges whose runs lie almost on the same line (closer than a crowded gap) and overlap read as one line. The interior
 	// run of one of them moves sideways until they are apart again, when the moved route is still valid and clear of the others.
+	private const double TitleCost = 500;
 	private const double LaneShare = 28;
 
 	private static void SeparateLanes(List<Plan> plans, Dictionary<int, List<LayoutPoint>> polylines, IReadOnlyList<Box> boxes, IReadOnlyList<GroupBox> groups)
