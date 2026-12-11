@@ -161,7 +161,12 @@ public static class SugiyamaLayout
 
 		var useSideRouting = input.Direction is LayoutDirection.LR or LayoutDirection.RL;
 		var routes = options.PortAwareLayout || options.BalancedPlacement
-			? ErEdgeRouter.Run(buf, input.Edges, useSideRouting)
+			? ErEdgeRouter.Run(
+				buf,
+				input.Edges,
+				useSideRouting,
+				input.Nodes.Where(n => n.Outline != PortOutline.Rectangle).Select(n => n.Id).ToHashSet(StringComparer.Ordinal)
+			)
 			: EdgeRouter.Run(buf, useSideRouting, input.Edges, options.StrictTopDownFanout, options.NaturalBackEdgeRouting, options.ForceBottomExitFanOut);
 
 		if (input.Subgraphs.Count > 0)
@@ -712,7 +717,12 @@ public static class SugiyamaLayout
 			options.CancellationToken.ThrowIfCancellationRequested();
 			CrossingMinimizer.ApplyOrder(buf, candidates[i]);
 			CoordinateAssigner.Run(buf, options.NodeSpacing, options.LayerSpacing, options.TightSourceLayering);
-			var routes = ErEdgeRouter.Run(buf, input.Edges, useSideRouting: false);
+			var routes = ErEdgeRouter.Run(
+				buf,
+				input.Edges,
+				useSideRouting: false,
+				input.Nodes.Where(n => n.Outline != PortOutline.Rectangle).Select(n => n.Id).ToHashSet(StringComparer.Ordinal)
+			);
 			var crossings = ErEdgeRouter.CountCrossings(routes, input.Edges);
 			if (crossings >= bestCrossings)
 				continue;

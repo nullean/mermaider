@@ -11,7 +11,7 @@ internal static class ErEdgeRouter
 	internal const double Stub = 28;
 	private const double SnapTolerance = 14;
 
-	internal static List<EdgeRouter.RoutedEdge> Run(GraphBuffer graph, IReadOnlyList<LayoutEdge> inputEdges, bool useSideRouting)
+	internal static List<EdgeRouter.RoutedEdge> Run(GraphBuffer graph, IReadOnlyList<LayoutEdge> inputEdges, bool useSideRouting, ISet<string>? shaped = null)
 	{
 		var edges = graph.Edges;
 		var next = new Dictionary<(int From, int Orig), int>();
@@ -47,7 +47,7 @@ internal static class ErEdgeRouter
 		ReduceCrossingsByVariants(graph, results, chains, inputEdges, useSideRouting);
 		SlotHorizontalRuns(graph, results);
 		RemoveTinyJogs(results);
-		StraightenLongRuns(graph, results, inputEdges, useSideRouting);
+		StraightenLongRuns(graph, results, inputEdges, useSideRouting, shaped);
 		return results;
 	}
 
@@ -155,7 +155,13 @@ internal static class ErEdgeRouter
 	/// A long edge rides the virtual column of each layer it crosses, then jogs sideways to its ports. When its vertical run can
 	/// sit on the port's own x (clear of entities, other edges and labels, without adding a crossing) the two jogs go away.
 	/// </summary>
-	private static void StraightenLongRuns(GraphBuffer g, List<EdgeRouter.RoutedEdge> routes, IReadOnlyList<LayoutEdge> input, bool horizontalFlow)
+	private static void StraightenLongRuns(
+		GraphBuffer g,
+		List<EdgeRouter.RoutedEdge> routes,
+		IReadOnlyList<LayoutEdge> input,
+		bool horizontalFlow,
+		ISet<string>? shaped
+	)
 	{
 		const double clear = 7;
 
@@ -277,15 +283,96 @@ internal static class ErEdgeRouter
 			return true;
 		}
 
+		const double MaxAlign = 60;
+		const double PortGap = 40;
+		const double CornerInset = 10;
+
+		// The node whose border the point sits on, and the x range its ports may use.
+		int NodeAt(LayoutPoint pt)
+		{
+			for (var n = 0; n < g.RealNodeCount; n++)
+			{
+				if (pt.X >= g.X[n] - 1 && pt.X <= g.X[n] + g.NodeWidths[n] + 1 && pt.Y >= g.Y[n] - 1 && pt.Y <= g.Y[n] + g.NodeHeights[n] + 1)
+					return n;
+			}
+
+			return -1;
+		}
+
+		// A Z with two short stubs and a few px of jog straightens by sliding both ports to one x, when each stays clear of the
+		// entity's corners and of the other ports on its side.
+		bool TryAlignPorts(int ri)
+		{
+			var r = routes[ri];
+			var pts = r.Points;
+			if (Math.Abs(pts[0].Y - pts[1].Y) < 0.01 || Math.Abs(pts[1].Y - pts[2].Y) > 0.01 || Math.Abs(pts[2].Y - pts[3].Y) < 0.01)
+				return false;
+			int a = NodeAt(pts[0]), b = NodeAt(pts[3]);
+			// ports slide along a straight side: a diamond or circle has none
+			if (a < 0 || b < 0 || a == b || (shaped is not null && (shaped.Contains(g.NodeIds[a]) || shaped.Contains(g.NodeIds[b]))))
+				return false;
+
+			bool Fits(int node, LayoutPoint port, double x)
+			{
+				if (x < g.X[node] + CornerInset || x > g.X[node] + g.NodeWidths[node] - CornerInset)
+					return false;
+				for (var o = 0; o < routes.Count; o++)
+				{
+					if (o == ri)
+						continue;
+					foreach (var q in new[] { routes[o].Points[0], routes[o].Points[^1] })
+					{
+						if (Math.Abs(q.Y - port.Y) < 1 && Math.Abs(q.X - x) < PortGap && NodeAt(q) == node)
+							return false;
+					}
+				}
+
+				return true;
+			}
+
+			var candidates = new[] { pts[3].X, pts[0].X, (pts[0].X + pts[3].X) / 2 };
+			foreach (var xt in candidates)
+			{
+				if (!Fits(a, pts[0], xt) || !Fits(b, pts[3], xt))
+					continue;
+				List<LayoutPoint> moved = [new(xt, pts[0].Y), new(xt, pts[3].Y)];
+				if (HitsNode(moved) || Crossings(ri, moved) > Crossings(ri, pts))
+					continue;
+				var merges = false;
+				for (var o = 0; o < routes.Count && !merges; o++)
+					merges = o != ri && (Merges(moved, routes[o].Points, Shares(ri, o)) || HitsLabel(o, moved));
+				if (merges)
+					continue;
+				var label = r.LabelPosition;
+				LayoutPoint? newLabel = label is { } lp ? new LayoutPoint(xt, lp.Y) : null;
+				if (newLabel is { } nl && !LabelClear(ri, nl))
+					continue;
+				r.ReplacePoints(moved);
+				if (newLabel is { } set)
+					r.SetLabelPosition(set);
+				return true;
+			}
+
+			return false;
+		}
+
 		for (var pass = 0; pass < 2; pass++)
 		{
 			var changed = false;
 			for (var ri = 0; ri < routes.Count; ri++)
 			{
 				var r = routes[ri];
-				if (r.Points.Count < 6 || r.OriginalIndex >= input.Count)
+				if (r.OriginalIndex >= input.Count)
 					continue;
 				var pts = r.Points;
+				if (pts.Count == 4 && Math.Abs(pts[0].X - pts[3].X) is > 0.5 and <= MaxAlign && TryAlignPorts(ri))
+				{
+					changed = true;
+					continue;
+				}
+
+				if (pts.Count < 6)
+					continue;
 				var crossBefore = Crossings(ri, pts);
 				var done = false;
 				for (var i = 1; i + 2 < pts.Count && !done; i++)
