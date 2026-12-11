@@ -175,7 +175,7 @@ internal static class ErEdgeRouter
 					continue;
 				if (pts[^1].X >= x0 && pts[^1].X <= x1 && pts[^1].Y >= y0 && pts[^1].Y <= y1)
 					continue;
-				for (var k = 1; k + 1 < pts.Count; k++)
+				for (var k = 0; k + 1 < pts.Count; k++)
 				{
 					double sx0 = Math.Min(pts[k].X, pts[k + 1].X), sx1 = Math.Max(pts[k].X, pts[k + 1].X);
 					double sy0 = Math.Min(pts[k].Y, pts[k + 1].Y), sy1 = Math.Max(pts[k].Y, pts[k + 1].Y);
