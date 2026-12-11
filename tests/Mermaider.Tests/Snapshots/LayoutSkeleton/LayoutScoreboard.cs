@@ -56,14 +56,18 @@ public class LayoutScoreboard
 		foreach (var ex in DiagramExamples.All.Where(e => e.Category == DiagramCategory.Flowchart).OrderBy(e => e.Slug, StringComparer.Ordinal))
 			yield return new Case(ex.Slug, "gallery", ex.Source);
 
+		foreach (var ex in DiagramExamples.All.Where(e => e.Category == DiagramCategory.State).OrderBy(e => e.Slug, StringComparer.Ordinal))
+			yield return new Case(ex.Slug, "state", ex.Source);
+
 		foreach (var file in Directory.EnumerateFiles(CorpusDir, "*.mmd").Order(StringComparer.Ordinal))
 			yield return new Case(Path.GetFileNameWithoutExtension(file), "corpus", File.ReadAllText(file));
 	}
 
-	private static (MermaidGraph Graph, PositionedGraph Positioned) Layout(string source)
+	private static (MermaidGraph Graph, PositionedGraph Positioned) Layout(string source, string kind)
 	{
 		var (cleaned, _) = DiagramPreprocessor.Process(source);
-		var graph = FlowchartParser.Parse(MermaidRenderer.PreprocessLines(cleaned));
+		var lines = MermaidRenderer.PreprocessLines(cleaned);
+		var graph = kind == "state" ? StateParser.Parse(lines) : FlowchartParser.Parse(lines);
 		return (graph, LightweightLayoutEngine.Layout(graph));
 	}
 
@@ -148,12 +152,14 @@ public class LayoutScoreboard
 		{
 			try
 			{
-				var (graph, positioned) = Layout(c.Source);
+				var (graph, positioned) = Layout(c.Source, c.Kind);
 				var mine = MermaiderGraphSkeletonExtractor.Extract(graph, positioned);
 				var mjsSvg = await MjsSvg(c);
 				// always extracted from a fresh mermaid.js render: the committed IR files come from whichever mermaid.js was installed
 				// when they were generated, and a newer dagre can place the same diagram differently
-				var mjs = MermaidJsFlowchartSkeletonExtractor.Extract(mjsSvg, c.Source);
+				var mjs = c.Kind == "state"
+					? MermaidJsStateSkeletonExtractor.Extract(mjsSvg, c.Source)
+					: MermaidJsFlowchartSkeletonExtractor.Extract(mjsSvg, c.Source);
 
 				await File.WriteAllTextAsync(Path.Combine(runDir, $"{c.Slug}.svg"), MermaidRenderer.RenderSvg(c.Source));
 				await File.WriteAllTextAsync(Path.Combine(outDir, "mjs", $"{c.Slug}.svg"), mjsSvg);

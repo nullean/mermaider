@@ -109,7 +109,7 @@ internal static class FlowEdgeRouter
 				continue;
 			}
 
-			var (ss, ts) = ChooseSides(s, t, vertical);
+			var (ss, ts) = ChooseSides(s, t, vertical, boxes, groups.Any(g => g.NodeIds.Contains(s.MemberId) != g.NodeIds.Contains(t.MemberId)));
 			plans.Add(new Plan { Edge = e, S = s, T = t, SSide = ss, TSide = ts });
 		}
 
@@ -292,14 +292,27 @@ internal static class FlowEdgeRouter
 		return g is null || g.NodeIds.Contains(otherEnd) ? node : new Box("\u0002" + groupId, g.X, g.Y, g.W, g.H, PortOutline.Rectangle, node.Id);
 	}
 
-	private static (int SSide, int TSide) ChooseSides(Box s, Box t, bool vertical)
+	private static (int SSide, int TSide) ChooseSides(Box s, Box t, bool vertical, IReadOnlyList<Box> boxes, bool acrossGroups)
 	{
-		// A back edge (target above source in a top-down flow) leaves through the top of the source and enters through the
-		// bottom of the target, straight up when the way is free.
-		// (mermaid.js does the same: the search threads the run between the boxes, and a loop round the outside is only the
-		// fallback when it finds no way, see Canonical)
+		// A back edge (target above source in a top-down flow) goes straight up when the way is free. When it is not:
+		//  - between groups it leaves through the top of the source and enters through the bottom of the target, as
+		//    mermaid.js does, and the search threads the run between the boxes;
+		//  - within one group it leaves and enters through the side facing the nearer outside edge, so it never shares
+		//    ports with the forward edges (mermaid.js loops round the outside there too).
 		if (vertical && t.Cy < s.Cy - 1)
-			return (3, 1);
+		{
+			var lo = Math.Max(s.X, t.X);
+			var hi = Math.Min(s.Right, t.Right);
+			var blocked = hi - lo < 10 || boxes.Any(b => b.Id != s.MemberId && b.Id != t.MemberId && b.Cy > t.Cy && b.Cy < s.Cy && b.Right > lo && b.X < hi);
+			if (blocked)
+			{
+				if (acrossGroups)
+					return (3, 1);
+				var mid = (boxes.Min(b => b.X) + boxes.Max(b => b.Right)) / 2;
+				var side = (s.Cx + t.Cx) / 2 >= mid ? 0 : 2;
+				return (side, side);
+			}
+		}
 
 		var dx = t.Cx - s.Cx;
 		var dy = t.Cy - s.Cy;
