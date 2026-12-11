@@ -283,7 +283,8 @@ internal static class ErEdgeRouter
 			return true;
 		}
 
-		const double MaxAlign = 60;
+		const double MaxShift = 12; // a port keeps within this of its slot, the tolerance PortMetric holds ports to
+		const double MaxAlign = 2 * MaxShift;
 		const double PortGap = 40;
 		const double CornerInset = 10;
 
@@ -316,21 +317,6 @@ internal static class ErEdgeRouter
 			{
 				if (x < g.X[node] + CornerInset || x > g.X[node] + g.NodeWidths[node] - CornerInset)
 					return false;
-				// a lone port belongs in the middle of its side: it may slide only within the middle third
-				var others = 0;
-				for (var o = 0; o < routes.Count; o++)
-				{
-					if (o == ri)
-						continue;
-					foreach (var q in new[] { routes[o].Points[0], routes[o].Points[^1] })
-					{
-						if (Math.Abs(q.Y - port.Y) < 1 && NodeAt(q) == node)
-							others++;
-					}
-				}
-
-				if (others == 0 && Math.Abs(x - (g.X[node] + (g.NodeWidths[node] / 2))) > g.NodeWidths[node] / 6)
-					return false;
 				for (var o = 0; o < routes.Count; o++)
 				{
 					if (o == ri)
@@ -348,7 +334,7 @@ internal static class ErEdgeRouter
 			var candidates = new[] { pts[3].X, pts[0].X, (pts[0].X + pts[3].X) / 2 };
 			foreach (var xt in candidates)
 			{
-				if (!Fits(a, pts[0], xt) || !Fits(b, pts[3], xt))
+				if (Math.Abs(xt - pts[0].X) > MaxShift || Math.Abs(xt - pts[3].X) > MaxShift || !Fits(a, pts[0], xt) || !Fits(b, pts[3], xt))
 					continue;
 				List<LayoutPoint> moved = [new(xt, pts[0].Y), new(xt, pts[3].Y)];
 				if (HitsNode(moved) || Crossings(ri, moved) > Crossings(ri, pts))

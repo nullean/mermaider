@@ -52,7 +52,9 @@ public partial class LayoutScoreboard
 		int Turns,
 		int TurnsMjs,
 		int Edges,
-		string? Error
+		string? Error,
+		int Ports = 0,
+		int PortMiss = 0
 	);
 
 	private static IEnumerable<Case> Corpus()
@@ -249,6 +251,8 @@ public partial class LayoutScoreboard
 						)
 					)
 				);
+				var ports = PortMetric.Measure(positioned);
+				await File.WriteAllLinesAsync(Path.Combine(runDir, $"{c.Slug}.ports.txt"), PortMetric.Describe(positioned));
 				var compared = mine is not null && mjs is not null;
 				rows.Add(
 					new Row(
@@ -261,7 +265,9 @@ public partial class LayoutScoreboard
 						Turns(positioned),
 						mjs?.Edges.Sum(e => Math.Max(0, e.RouteSig.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - 1)) ?? 0,
 						positioned.Edges.Count,
-						null
+						null,
+						ports.Ports,
+						ports.Misses
 					)
 				);
 			}

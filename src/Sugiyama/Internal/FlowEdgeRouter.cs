@@ -121,7 +121,8 @@ internal static class FlowEdgeRouter
 
 		foreach (var p in plans.Where(p => p.Edge.Hint is not null && !p.NoHint))
 		{
-			if (AcceptHint(p, boxes, groups) is { } fixedPts)
+			// the hint's ends stay with the slots the ports were given: a route that lands elsewhere on the side is searched afresh
+			if (AcceptHint(p, boxes, groups) is { } fixedPts && Near(fixedPts[0], p.SPort) && Near(fixedPts[^1], p.TPort))
 			{
 				p.Fixed = fixedPts;
 				p.SPort = fixedPts[0];
@@ -352,6 +353,8 @@ internal static class FlowEdgeRouter
 
 	// Two edges whose runs lie almost on the same line (closer than a crowded gap) and overlap read as one line. The interior
 	// run of one of them moves sideways until they are apart again, when the moved route is still valid and clear of the others.
+	private const double MaxPortShift = 11;
+	private const double TinyJog = 12;
 	private const double TitleCost = 500;
 	private const double LaneShare = 28;
 
@@ -459,6 +462,56 @@ internal static class FlowEdgeRouter
 
 			if (!changed)
 				break;
+		}
+
+		// A jog narrower than a corner radius reads as a kink. Where a detour has one, the run on one side of it moves a little so
+		// the jog is wide enough to read as a turn, when the moved route stays valid and clear. Fan-outs keep their matched jogs.
+		foreach (var p in plans.Where(p => plans.Count(q => ReferenceEquals(q.S, p.S)) == 1).OrderBy(p => p.Edge.Index))
+		{
+			var pts = polylines[p.Edge.Index];
+			for (var i = 1; i + 1 <= pts.Count - 2; i++)
+			{
+				var horizontal = Horizontal(pts[i], pts[i + 1]);
+				if (!horizontal && !Vertical(pts[i], pts[i + 1]))
+					continue;
+				var run = horizontal ? pts[i + 1].X - pts[i].X : pts[i + 1].Y - pts[i].Y;
+				if (Math.Abs(run) >= TinyJog)
+					continue;
+				var grow = (TinyJog + 0.5 - Math.Abs(run)) * Math.Sign(run);
+
+				LayoutPoint Shift(LayoutPoint q, double d) => horizontal ? new LayoutPoint(q.X + d, q.Y) : new LayoutPoint(q.X, q.Y + d);
+
+				// widen the jog by moving the run after it (points i+1, i+2) or the run before it (points i-1, i)
+				var options = new List<(int A, int B, double D, int Near, int Far, int Anchor)>();
+				if (i + 2 <= pts.Count - 2)
+					options.Add((i + 1, i + 2, grow, i + 2, i + 3, i + 2));
+				if (i - 1 >= 1)
+					options.Add((i - 1, i, -grow, i - 1, i - 2, i - 1));
+				foreach (var (a, b, d, near, far, _) in options)
+				{
+					var moved = pts.ToList();
+					moved[a] = Shift(pts[a], d);
+					moved[b] = Shift(pts[b], d);
+					// the run that borders the moved one keeps its direction and stays long enough to read
+					var beforeLen = horizontal ? pts[near].X - pts[far].X : pts[near].Y - pts[far].Y;
+					var afterLen = horizontal ? moved[near].X - pts[far].X : moved[near].Y - pts[far].Y;
+					if (Math.Sign(beforeLen) != Math.Sign(afterLen) || Math.Abs(afterLen) < 10)
+						continue;
+					if (ValidatePath(p, moved, boxes, groups) is null)
+						continue;
+					var clash = false;
+					for (var k = Math.Min(a, i) - 1; k <= Math.Max(b, i + 1) && !clash; k++)
+					{
+						if (k >= 0 && k + 1 < moved.Count)
+							clash = Clashes(p.Edge.Index, moved, k);
+					}
+
+					if (clash)
+						continue;
+					polylines[p.Edge.Index] = pts = moved;
+					break;
+				}
+			}
 		}
 	}
 
@@ -578,31 +631,16 @@ internal static class FlowEdgeRouter
 			var pos = sorted.Select(i => b.Outline == PortOutline.Centre ? (lo + hi) / 2 : Math.Clamp(i.Key, lo, hi)).ToArray();
 			if (b.Outline != PortOutline.Centre)
 			{
-				// ports that crowd a side (all arriving, or all leaving) are pushed apart as little as it takes to read as separate
-				// arrows (24px, or an even share of a narrow side). The middle port of a crowd stays where it is, so its edge keeps
-				// a straight run and only the others jog.
-				var crowd = pos.Length > 1 && sorted.All(i => i.IsSource == sorted[0].IsSource) && Bunched(pos, lo, hi);
-				if (!crowd)
-				{
-					// a labelled edge's pill sits on its run: the ports next to it keep clear of the pill
-					var pill = sorted.Max(i => i.Plan.Edge.LabelW);
-					Separate(pos, lo, hi, pill > 0 ? Math.Clamp((pill / 2) + 8, 14, Math.Max(14, (hi - lo) / Math.Max(1, pos.Length))) : 14);
-				}
-				else
-				{
-					// the widest gap that still lets every anchored port stay where it is (a narrow box takes a narrower one)
-					var keys = (double[])pos.Clone();
-					foreach (var g in new[] { Math.Min(24, (hi - lo) / pos.Length), 18, 14 })
-					{
-						var trial = (double[])keys.Clone();
-						var anchors = AnchorCrowds(trial, g);
-						var before = anchors.Select(a => trial[a]).ToArray();
-						Separate(trial, lo, hi, g);
-						pos = trial;
-						if (anchors.Select((a, k) => Math.Abs(trial[a] - before[k]) < 0.01).All(ok => ok))
-							break;
-					}
-				}
+				// The ports on a side sit at equal spacing, border | gap | port | gap | port | gap | border, in the order of where
+				// their edges go (so they do not cross): one port is in the middle, two at a third and two thirds, and so on.
+				var start = alongX ? b.X : b.Y;
+				var length = alongX ? b.W : b.H;
+				for (var k = 0; k < pos.Length; k++)
+					pos[k] = Math.Clamp(start + (length * (k + 1) / (pos.Length + 1)), lo, hi);
+				// a labelled edge's pill sits on its run, so the ports next to it keep clear of the pill; narrow sides still
+				// keep the arrowheads apart
+				var pill = sorted.Max(i => i.Plan.Edge.LabelW);
+				Separate(pos, lo, hi, pill > 0 ? Math.Clamp((pill / 2) + 8, 14, Math.Max(14, (hi - lo) / Math.Max(1, pos.Length))) : 14);
 			}
 
 			var origin = alongX ? b.X : b.Y;
@@ -616,43 +654,6 @@ internal static class FlowEdgeRouter
 					sorted[i].Plan.TPort = pt;
 			}
 		}
-	}
-
-	// Each run of ports closer together than `gap` keeps its median port in place and spaces the others out from it.
-	private static List<int> AnchorCrowds(double[] sortedPos, double gap)
-	{
-		var anchors = new List<int>();
-		var i = 0;
-		while (i < sortedPos.Length)
-		{
-			var j = i;
-			while (j + 1 < sortedPos.Length && sortedPos[j + 1] - sortedPos[j] < gap)
-				j++;
-			if (j > i)
-			{
-				var anchor = i + ((j - i) / 2);
-				anchors.Add(anchor);
-				for (var k = i; k <= j; k++)
-					sortedPos[k] = sortedPos[anchor] + ((k - anchor) * gap);
-			}
-
-			i = j + 1;
-		}
-
-		return anchors;
-	}
-
-	// Ports crowd a side when two of them sit closer together than a third of the side allows, or than 24px.
-	private static bool Bunched(double[] sortedPos, double lo, double hi)
-	{
-		var want = Math.Min(24, (hi - lo) / (sortedPos.Length + 1));
-		for (var i = 1; i < sortedPos.Length; i++)
-		{
-			if (sortedPos[i] - sortedPos[i - 1] < want)
-				return true;
-		}
-
-		return false;
 	}
 
 	// A port on the top of a node in the first row of a subgraph, for an edge coming from outside that subgraph, runs
@@ -796,7 +797,8 @@ internal static class FlowEdgeRouter
 		if (!vertical && !horizontal)
 			return pts;
 		var jog = vertical ? Math.Abs(pts[0].X - pts[3].X) : Math.Abs(pts[0].Y - pts[3].Y);
-		if (jog is < 0.5 or > 40)
+		// ports sit at their slots on the side: only a jog small enough to read as a kink is worth moving a port for
+		if (jog is < 0.5 or > MaxPortShift)
 			return pts;
 		// the target's port moves onto the source's line; failing that, the source's port moves onto the target's line
 		if (vertical)
@@ -810,6 +812,14 @@ internal static class FlowEdgeRouter
 				!PortTaken(plans, p, p.S, p.SSide, x, pts[0].Y) && !UnderTitle(p.S, p.SSide, x, p.T, groups)
 			)
 				return [new LayoutPoint(x, pts[0].Y), new LayoutPoint(x, pts[1].Y), new LayoutPoint(x, pts[2].Y), pts[3]];
+			// neither port can move the whole way without crowding its neighbour: each gives half
+			var mx = (pts[0].X + pts[3].X) / 2;
+			if (
+				p.Fixed is null && p.S.Outline == PortOutline.Rectangle && mx >= p.S.X + 8 && mx <= p.S.Right - 8 && mx >= p.T.X + 8 && mx <= p.T.Right - 8 &&
+				!PortTaken(plans, p, p.S, p.SSide, mx, pts[0].Y) && !PortTaken(plans, p, p.T, p.TSide, mx, pts[3].Y) &&
+				!UnderTitle(p.S, p.SSide, mx, p.T, groups) && !UnderTitle(p.T, p.TSide, mx, p.S, groups)
+			)
+				return [new LayoutPoint(mx, pts[0].Y), new LayoutPoint(mx, pts[1].Y), new LayoutPoint(mx, pts[2].Y), new LayoutPoint(mx, pts[3].Y)];
 			return pts;
 		}
 
@@ -819,8 +829,16 @@ internal static class FlowEdgeRouter
 		y = pts[3].Y;
 		if (p.Fixed is null && p.S.Outline == PortOutline.Rectangle && y >= p.S.Y + 8 && y <= p.S.Bottom - 8 && !PortTaken(plans, p, p.S, p.SSide, pts[0].X, y))
 			return [new LayoutPoint(pts[0].X, y), new LayoutPoint(pts[1].X, y), new LayoutPoint(pts[2].X, y), pts[3]];
+		var my = (pts[0].Y + pts[3].Y) / 2;
+		if (
+			p.Fixed is null && p.S.Outline == PortOutline.Rectangle && my >= p.S.Y + 8 && my <= p.S.Bottom - 8 && my >= p.T.Y + 8 && my <= p.T.Bottom - 8 &&
+			!PortTaken(plans, p, p.S, p.SSide, pts[0].X, my) && !PortTaken(plans, p, p.T, p.TSide, pts[3].X, my)
+		)
+			return [new LayoutPoint(pts[0].X, my), new LayoutPoint(pts[1].X, my), new LayoutPoint(pts[2].X, my), new LayoutPoint(pts[3].X, my)];
 		return pts;
 	}
+
+	private static bool Near(LayoutPoint a, LayoutPoint b) => Math.Abs(a.X - b.X) <= MaxPortShift && Math.Abs(a.Y - b.Y) <= MaxPortShift;
 
 	// The layout's own route (ports aligned to label columns, uniform jogs) is used when nothing is in its way.
 	private static List<LayoutPoint>? AcceptHint(Plan p, IReadOnlyList<Box> boxes, IReadOnlyList<GroupBox> groups) =>

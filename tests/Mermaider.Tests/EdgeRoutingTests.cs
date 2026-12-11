@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Mermaider.Layout;
 using Mermaider.Models;
 using Mermaider.Parsing;
+using Mermaider.Tests.Snapshots.LayoutSkeleton;
 
 namespace Mermaider.Tests;
 
@@ -101,9 +102,28 @@ public class EdgeRoutingTests
 		}
 	}
 
-	// When two edges leave one box close together, only one of them gives way: the other keeps its straight run.
+	// With several edges on one side they sit at equal spacing: border | gap | port | gap | port | gap | border.
 	[Test]
-	public void A_crowded_side_keeps_one_edge_straight()
+	public void Edges_share_a_side_at_equal_spacing()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    A[A wide box with three edges leaving it] --> B
+			    A --> C
+			    A --> D
+			"""
+		);
+
+		var a = Node(g, "A");
+		var xs = new[] { "B", "C", "D" }.Select(t => Edge(g, "A", t).Points[0].X).OrderBy(x => x).ToList();
+		for (var k = 0; k < 3; k++)
+			xs[k].Should().BeApproximately(a.X + (a.Width * (k + 1) / 4), 0.6);
+	}
+
+	// The whole of a real diagram keeps to those slots; the scoreboard reports the same number for every diagram.
+	[Test]
+	public void No_port_in_a_mixed_diagram_is_off_its_slot()
 	{
 		var g = Layout(
 			"""
@@ -125,8 +145,7 @@ public class EdgeRoutingTests
 			"""
 		);
 
-		var xs = Edge(g, "jobs", "obj").Points.Select(p => p.X).ToList();
-		(xs.Max() - xs.Min()).Should().BeLessThan(0.6, "the edge that can run straight does not jog because its neighbour crowds it");
+		PortMetric.Describe(g).Should().BeEmpty();
 	}
 
 	// A long ER edge rides the column of every layer it crosses. When its run can sit on its port's own x, it does not jog
