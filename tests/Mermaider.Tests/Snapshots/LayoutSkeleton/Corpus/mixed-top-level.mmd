@@ -1,0 +1,15 @@
+flowchart TB
+    user((User)) --> lb[Load balancer]
+    subgraph app[Application]
+        web[Web] --> api[API]
+        api --> jobs[Jobs]
+    end
+    subgraph store[Storage]
+        db[(Postgres)]
+        obj[(Objects)]
+    end
+    lb --> web
+    api --> db
+    jobs --> obj
+    jobs --> mail[Mailer]
+    mail --> user

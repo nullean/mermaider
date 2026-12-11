@@ -1,0 +1,22 @@
+flowchart TB
+    hub[Gateway]
+    subgraph a[Team A]
+        a1[A1]
+        a2[A2]
+    end
+    subgraph b[Team B]
+        b1[B1]
+        b2[B2]
+    end
+    subgraph c[Team C]
+        c1[C1]
+        c2[C2]
+    end
+    hub --> a1
+    hub --> a2
+    hub --> b1
+    hub --> b2
+    hub --> c1
+    hub --> c2
+    a1 --> b1
+    b2 --> c1

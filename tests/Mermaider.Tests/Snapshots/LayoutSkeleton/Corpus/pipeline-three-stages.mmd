@@ -1,0 +1,20 @@
+flowchart TB
+    src[Source]
+    subgraph ingest[Ingest]
+        a1[Fetch] --> a2[Parse]
+    end
+    subgraph transform[Transform]
+        b1[Normalise] --> b2[Enrich]
+        subgraph inner[Validation]
+            v1[Schema] --> v2[Rules]
+        end
+        b1 --> v1
+        v2 --> b2
+    end
+    subgraph publish[Publish]
+        c1[Index] --> c2[Serve]
+    end
+    src --> a1
+    a2 --> b1
+    b2 --> c1
+    a2 -->|audit| c2

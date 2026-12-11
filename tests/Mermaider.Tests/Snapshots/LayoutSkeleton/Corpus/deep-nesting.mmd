@@ -1,0 +1,21 @@
+flowchart TB
+    start([Start])
+    subgraph l1[Level 1]
+        n1[N1]
+        subgraph l2[Level 2]
+            n2[N2]
+            subgraph l3[Level 3]
+                n3[N3]
+                subgraph l4[Level 4]
+                    n4[N4]
+                end
+            end
+        end
+    end
+    done([Done])
+    start --> n1
+    n1 --> n2
+    n2 --> n3
+    n3 --> n4
+    n4 --> done
+    n1 --> done

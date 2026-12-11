@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layout scoreboard</title>
+<style>
+  :root {
+    --bg: #fafafa; --panel: #ffffff; --fg: #1f2328; --muted: #6b7280; --line: #e5e7eb;
+    --good: #15803d; --good-bg: #dcfce7; --bad: #b91c1c; --bad-bg: #fee2e2; --mix: #a16207; --mix-bg: #fef9c3;
+    --accent: #2563eb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1115; --panel: #171a21; --fg: #e6e8eb; --muted: #9aa3af; --line: #2a2f3a;
+      --good: #4ade80; --good-bg: #14301f; --bad: #f87171; --bad-bg: #3a1a1a; --mix: #facc15; --mix-bg: #33290c;
+      --accent: #60a5fa;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1280px; margin: 0 auto; padding: 20px 16px 64px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
+  label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  select { font: inherit; padding: 5px 8px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .card .k { color: var(--muted); font-size: 12px; }
+  .card .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .card .d { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .good { color: var(--good); } .bad { color: var(--bad); } .flat { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; position: sticky; top: 0; background: var(--panel); cursor: pointer; }
+  th:first-child, td:first-child { text-align: left; }
+  tr.row { cursor: pointer; }
+  tr.row:hover td { background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; }
+  .pill.good { background: var(--good-bg); } .pill.bad { background: var(--bad-bg); } .pill.mix { background: var(--mix-bg); color: var(--mix); } .pill.flat { background: var(--line); }
+  .kind { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  tr.detail td { padding: 0; background: var(--bg); }
+  .panes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 12px; }
+  .pane { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; min-width: 0; }
+  .pane h3 { margin: 0 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 500; }
+  .pane .scroll { overflow: auto; max-height: 78vh; background: #fff; border-radius: 4px; }
+  .pane img { display: block; max-width: none; width: 100%; height: auto; }
+  .pane.zoomed img { width: auto; }
+  .links { padding: 0 12px 12px; color: var(--muted); font-size: 12px; }
+  .links a { color: var(--accent); }
+  @media (max-width: 900px) { .panes { grid-template-columns: 1fr; } th, td { padding: 6px 6px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Layout scoreboard</h1>
+  <p class="sub">Agreement with mermaid.js and route quality, per diagram. Compare any two runs; click a row to see mermaid.js beside both.</p>
+  <div class="bar">
+    <label for="a">Before</label><select id="a"></select>
+    <label for="b">After</label><select id="b"></select>
+    <label for="kind">Show</label>
+    <select id="kind"><option value="all">all diagrams</option><option value="corpus">compound corpus</option><option value="gallery">gallery</option><option value="changed">changed only</option></select>
+  </div>
+  <div class="cards" id="cards"></div>
+  <table>
+    <thead><tr id="head"></tr></thead>
+    <tbody id="body"></tbody>
+  </table>
+  <p class="sub" style="margin-top:16px">Layers, order and subgraph order: higher is better. Lint and corner turns: lower is better. Subgraph order is the share of sibling subgraph pairs that stack the way mermaid.js stacks them.</p>
+</main>
+<script src="data.js"></script>
+<script>
+(function () {
+  var runs = window.SCOREBOARD || [];
+  var byLabel = {};
+  runs.forEach(function (r) { byLabel[r.label] = r; });
+  var metrics = [
+    { key: 'layer', name: 'Layers', pct: true, up: true },
+    { key: 'order', name: 'Order', pct: true, up: true },
+    { key: 'subgraphs', name: 'Subgraphs', pct: true, up: true },
+    { key: 'lint', name: 'Lint', pct: false, up: false },
+    { key: 'turns', name: 'Turns', pct: false, up: false }
+  ];
+  var sortKey = 'verdict', sortDir = -1, open = {};
+  var $ = function (id) { return document.getElementById(id); };
+  var selA = $('a'), selB = $('b'), selKind = $('kind');
+
+  runs.forEach(function (r) {
+    [selA, selB].forEach(function (s) { var o = document.createElement('option'); o.value = o.textContent = r.label; s.appendChild(o); });
+  });
+  if (runs.length) { selA.value = runs[0].label; selB.value = runs[runs.length - 1].label; }
+  [selA, selB, selKind].forEach(function (s) { s.addEventListener('change', render); });
+
+  function fmt(m, v) { return v == null ? '–' : (m.pct ? Math.round(v * 100) + '%' : String(v)); }
+  function delta(m, a, b) {
+    if (a == null || b == null) return 0;
+    var d = b - a; if (Math.abs(d) < (m.pct ? 0.005 : 0.5)) return 0;
+    return (m.up ? d : -d) > 0 ? 1 : -1;
+  }
+  function verdict(ds) {
+    var g = ds.filter(function (d) { return d > 0; }).length, r = ds.filter(function (d) { return d < 0; }).length;
+    return g && r ? 0.5 * (g - r) : (g ? 2 : (r ? -2 : 0));
+  }
+  function cls(d) { return d > 0 ? 'good' : d < 0 ? 'bad' : 'flat'; }
+
+  function pair() {
+    var A = byLabel[selA.value], B = byLabel[selB.value]; if (!A || !B) return [];
+    var bm = {}; B.rows.forEach(function (r) { bm[r.Slug] = r; });
+    return A.rows.filter(function (r) { return bm[r.Slug]; }).map(function (a) {
+      var b = bm[a.Slug];
+      var ds = metrics.map(function (m) { return delta(m, a[cap(m.key)], b[cap(m.key)]); });
+      return { slug: a.Slug, kind: a.Kind, a: a, b: b, ds: ds, v: verdict(ds), error: a.Error || b.Error };
+    });
+  }
+  function cap(k) { return k.charAt(0).toUpperCase() + k.slice(1); }
+
+  function mean(rows, side, m) {
+    var xs = rows.map(function (r) { return r[side][cap(m.key)]; }).filter(function (x) { return x != null; });
+    return xs.length ? xs.reduce(function (p, c) { return p + c; }, 0) / xs.length : null;
+  }
+  function sum(rows, side, m) { return rows.reduce(function (p, r) { return p + (r[side][cap(m.key)] || 0); }, 0); }
+
+  function render() {
+    var all = pair();
+    var kind = selKind.value;
+    var rows = all.filter(function (r) { return kind === 'all' || (kind === 'changed' ? r.v !== 0 : r.kind === kind); });
+
+    var cards = $('cards'); cards.innerHTML = '';
+    var better = rows.filter(function (r) { return r.v > 0; }).length, worse = rows.filter(function (r) { return r.v < 0; }).length, mixed = rows.filter(function (r) { return r.v === 0 && r.ds.some(function (d) { return d !== 0; }); }).length;
+    addCard('Diagrams', String(rows.length), better + ' better · ' + worse + ' worse · ' + mixed + ' mixed', worse ? 'bad' : better ? 'good' : 'flat');
+    metrics.forEach(function (m) {
+      if (m.pct) {
+        var a = mean(rows, 'a', m), b = mean(rows, 'b', m); if (a == null || b == null) return;
+        addCard('Mean ' + m.name.toLowerCase(), Math.round(b * 100) + '%', (b >= a ? '+' : '') + ((b - a) * 100).toFixed(1) + ' pts vs ' + Math.round(a * 100) + '%', cls(Math.abs(b - a) < 0.0005 ? 0 : (b - a)));
+      } else {
+        var sa = sum(rows, 'a', m), sb = sum(rows, 'b', m);
+        addCard('Total ' + m.name.toLowerCase(), String(sb), (sb - sa >= 0 ? '+' : '') + (sb - sa) + ' vs ' + sa, cls(sa === sb ? 0 : sa - sb));
+      }
+    });
+
+    var head = $('head'); head.innerHTML = '';
+    addTh('Diagram', 'slug'); addTh('Verdict', 'verdict');
+    metrics.forEach(function (m, i) { addTh(m.name, 'm' + i); });
+
+    rows.sort(function (x, y) {
+      var kx, ky;
+      if (sortKey === 'slug') { return sortDir * x.slug.localeCompare(y.slug) * -1; }
+      if (sortKey === 'verdict') { kx = x.v; ky = y.v; } else { var i = +sortKey.slice(1), m = metrics[i]; kx = (x.b[cap(m.key)] || 0) - (x.a[cap(m.key)] || 0); ky = (y.b[cap(m.key)] || 0) - (y.a[cap(m.key)] || 0); if (!m.up) { kx = -kx; ky = -ky; } }
+      return sortDir * (kx - ky) || x.slug.localeCompare(y.slug);
+    });
+
+    var body = $('body'); body.innerHTML = '';
+    rows.forEach(function (r) {
+      var tr = document.createElement('tr'); tr.className = 'row';
+      var v = r.v > 0 ? ['better', 'good'] : r.v < 0 ? ['worse', 'bad'] : (r.ds.some(function (d) { return d !== 0; }) ? ['mixed', 'mix'] : ['same', 'flat']);
+      var cells = '<td>' + esc(r.slug) + '<span class="kind">' + r.kind + '</span></td><td><span class="pill ' + v[1] + '">' + v[0] + '</span></td>';
+      metrics.forEach(function (m, i) {
+        var av = r.a[cap(m.key)], bv = r.b[cap(m.key)];
+        cells += '<td class="' + cls(r.ds[i]) + '">' + (av === bv ? fmt(m, bv) : fmt(m, av) + ' → ' + fmt(m, bv)) + '</td>';
+      });
+      tr.innerHTML = cells; tr.addEventListener('click', function () { open[r.slug] = !open[r.slug]; render(); });
+      body.appendChild(tr);
+      if (open[r.slug]) {
+        var d = document.createElement('tr'); d.className = 'detail';
+        var td = document.createElement('td'); td.colSpan = 2 + metrics.length;
+        td.innerHTML = '<div class="panes">' + pane('mermaid.js', 'mjs/' + r.slug + '.svg') + pane(selA.value, 'runs/' + selA.value + '/' + r.slug + '.svg') + pane(selB.value, 'runs/' + selB.value + '/' + r.slug + '.svg') + '</div>' +
+          '<div class="links"><a href="sources/' + r.slug + '.mmd">diagram source</a> · click a picture to zoom to full size</div>';
+        d.appendChild(td); body.appendChild(d);
+        td.querySelectorAll('.pane').forEach(function (p) { p.addEventListener('click', function (e) { e.stopPropagation(); p.classList.toggle('zoomed'); }); });
+      }
+    });
+  }
+  function pane(title, src) { return '<div class="pane"><h3>' + esc(title) + '</h3><div class="scroll"><img loading="lazy" src="' + src + '" alt="' + esc(title) + '"></div></div>'; }
+  function addCard(k, v, d, c) { var el = document.createElement('div'); el.className = 'card'; el.innerHTML = '<div class="k">' + k + '</div><div class="v">' + v + '</div><div class="d ' + c + '">' + d + '</div>'; $('cards').appendChild(el); }
+  function addTh(text, key) { var th = document.createElement('th'); th.textContent = text + (sortKey === key ? (sortDir > 0 ? ' ▲' : ' ▼') : ''); th.addEventListener('click', function () { if (sortKey === key) sortDir = -sortDir; else { sortKey = key; sortDir = -1; } render(); }); $('head').appendChild(th); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+flowchart LR
+    subgraph edge[Edge]
+        cdn[CDN] --> waf[WAF]
+    end
+    subgraph core[Core]
+        api[API] --> svc[Service]
+        svc --> cache[(Cache)]
+        svc --> db[(Database)]
+    end
+    subgraph data[Data]
+        wh[(Warehouse)]
+        bi[BI]
+    end
+    user((User)) --> cdn
+    waf --> api
+    db --> wh
+    wh --> bi
+    svc -->|events| wh
