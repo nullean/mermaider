@@ -728,9 +728,9 @@ internal static class FlowEdgeRouter
 				var moved = pts.ToList();
 				if (atEnd)
 				{
-					// the channel (points n-3 and n-2) slides away from the tip: against the sign
-					moved[n - 3] = vertical ? new LayoutPoint(pts[n - 3].X, pts[n - 3].Y - d) : new LayoutPoint(pts[n - 3].X - d, pts[n - 3].Y);
-					moved[n - 2] = vertical ? new LayoutPoint(pts[n - 2].X, pts[n - 2].Y - d) : new LayoutPoint(pts[n - 2].X - d, pts[n - 2].Y);
+					// the channel (points n-3 and n-2) slides away from the tip, the way the corner lies from it
+					moved[n - 3] = vertical ? new LayoutPoint(pts[n - 3].X, pts[n - 3].Y + d) : new LayoutPoint(pts[n - 3].X + d, pts[n - 3].Y);
+					moved[n - 2] = vertical ? new LayoutPoint(pts[n - 2].X, pts[n - 2].Y + d) : new LayoutPoint(pts[n - 2].X + d, pts[n - 2].Y);
 				}
 				else
 				{
