@@ -431,22 +431,20 @@ internal static class FlowEdgeRouter
 			var (lo, hi) = Usable(b, alongX);
 			var sorted = list.OrderBy(i => i.Key).ThenBy(i => i.Plan.Edge.Index).ToList();
 			var pos = sorted.Select(i => b.Outline == PortOutline.Centre ? (lo + hi) / 2 : Math.Clamp(i.Key, lo, hi)).ToArray();
-			if (b.Outline != PortOutline.Centre && Environment.GetEnvironmentVariable("EXP_PORTS") == "centred")
+			if (b.Outline != PortOutline.Centre && pos.Length > 1 && Bunched(pos, lo, hi))
 			{
-				// even slots across the usable side: one edge on the middle, two a third in from each end, and so on
+				// several edges crowd one side: they take even slots across it (two sit a third in from each end, and so on),
+				// in the order of the places they come from so they do not cross. An edge already within a few pixels of its
+				// slot keeps its straight run.
 				for (var i = 0; i < pos.Length; i++)
 				{
 					var slot = lo + ((hi - lo) * (i + 1) / (pos.Length + 1));
-					// an edge that is nearly straight already keeps its straight run
-					pos[i] = Math.Abs(sorted[i].Key - slot) <= 10 ? Math.Clamp(sorted[i].Key, lo, hi) : slot;
+					pos[i] = Math.Abs(sorted[i].Key - slot) <= 6 ? Math.Clamp(sorted[i].Key, lo, hi) : slot;
 				}
+			}
 
+			if (b.Outline != PortOutline.Centre)
 				Separate(pos, lo, hi, 14);
-			}
-			else if (b.Outline != PortOutline.Centre)
-			{
-				Separate(pos, lo, hi, 14);
-			}
 			var origin = alongX ? b.X : b.Y;
 			var size = alongX ? b.W : b.H;
 			for (var i = 0; i < sorted.Count; i++)
@@ -458,6 +456,19 @@ internal static class FlowEdgeRouter
 					sorted[i].Plan.TPort = pt;
 			}
 		}
+	}
+
+	// Ports crowd a side when two of them sit closer together than a third of the side allows, or than 24px.
+	private static bool Bunched(double[] sortedPos, double lo, double hi)
+	{
+		var want = Math.Min(24, (hi - lo) / (sortedPos.Length + 1));
+		for (var i = 1; i < sortedPos.Length; i++)
+		{
+			if (sortedPos[i] - sortedPos[i - 1] < want)
+				return true;
+		}
+
+		return false;
 	}
 
 	// A port on the top of a node in the first row of a subgraph, for an edge coming from outside that subgraph, runs
