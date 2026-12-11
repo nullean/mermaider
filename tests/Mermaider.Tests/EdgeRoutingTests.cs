@@ -167,4 +167,20 @@ public class EdgeRoutingTests
 		var bends = g.Relationships.Sum(e => e.Points.Count - 2);
 		bends.Should().BeLessThanOrEqualTo(10, "long edges run straight onto their ports where they can");
 	}
+
+	// A line leaves its box and arrives at its target with a straight stretch before it turns, so the arrowhead and the corner have room.
+	[Test]
+	public void Lines_run_straight_for_a_while_before_they_turn()
+	{
+		var g = Layout("graph TD\n  A --> B & C\n  B & C --> D\n  C --> E");
+		RouteMetric.Measure(g).ShortEnds.Should().Be(0);
+	}
+
+	// Two lines never share a channel: E->H and F->G cross, and each keeps a lane of its own.
+	[Test]
+	public void Crossing_fans_keep_separate_lanes()
+	{
+		var g = Layout("graph TD\n  E & F --> G & H");
+		RouteMetric.Measure(g).Overlaps.Should().Be(0);
+	}
 }

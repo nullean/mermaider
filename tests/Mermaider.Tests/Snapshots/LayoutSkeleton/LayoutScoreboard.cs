@@ -54,7 +54,10 @@ public partial class LayoutScoreboard
 		int Edges,
 		string? Error,
 		int Ports = 0,
-		int PortMiss = 0
+		int PortMiss = 0,
+		int Overlaps = 0,
+		int ShortEnds = 0,
+		int EarlyCross = 0
 	);
 
 	private static IEnumerable<Case> Corpus()
@@ -252,6 +255,8 @@ public partial class LayoutScoreboard
 					)
 				);
 				var ports = PortMetric.Measure(positioned);
+				var routeQuality = RouteMetric.Measure(positioned);
+				await File.WriteAllLinesAsync(Path.Combine(runDir, $"{c.Slug}.quality.txt"), RouteMetric.Describe(positioned));
 				await File.WriteAllLinesAsync(Path.Combine(runDir, $"{c.Slug}.ports.txt"), PortMetric.Describe(positioned));
 				var compared = mine is not null && mjs is not null;
 				rows.Add(
@@ -267,7 +272,10 @@ public partial class LayoutScoreboard
 						positioned.Edges.Count,
 						null,
 						ports.Ports,
-						ports.Misses
+						ports.Misses,
+						routeQuality.Overlaps,
+						routeQuality.ShortEnds,
+						routeQuality.EarlyCrossings
 					)
 				);
 			}
