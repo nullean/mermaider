@@ -109,7 +109,7 @@ internal static class FlowEdgeRouter
 				continue;
 			}
 
-			var (ss, ts) = ChooseSides(s, t, vertical, boxes, groups.Any(g => g.NodeIds.Contains(s.MemberId) != g.NodeIds.Contains(t.MemberId)));
+			var (ss, ts) = ChooseSides(s, t, vertical, boxes, groups.Any(g => g.NodeIds.Contains(t.MemberId) && !g.NodeIds.Contains(s.MemberId)));
 			plans.Add(new Plan { Edge = e, S = s, T = t, SSide = ss, TSide = ts });
 		}
 
@@ -455,10 +455,11 @@ internal static class FlowEdgeRouter
 	private static (int SSide, int TSide) ChooseSides(Box s, Box t, bool vertical, IReadOnlyList<Box> boxes, bool acrossGroups)
 	{
 		// A back edge (target above source in a top-down flow) goes straight up when the way is free. When it is not:
-		//  - between groups it leaves through the top of the source and enters through the bottom of the target, as
-		//    mermaid.js does, and the search threads the run between the boxes;
-		//  - within one group it leaves and enters through the side facing the nearer outside edge, so it never shares
-		//    ports with the forward edges (mermaid.js loops round the outside there too).
+		//  - into a group the source is not in, it leaves through the top of the source and enters through the bottom of the
+		//    target, as mermaid.js does, and the search threads the run between the boxes: a side entry would cut through the
+		//    group's wall and pile arrowheads onto its sides;
+		//  - otherwise it leaves and enters through the side facing the nearer outside edge, so it never shares ports with the
+		//    forward edges and takes the fewest bends (mermaid.js loops round the outside there too).
 		if (vertical && t.Cy < s.Cy - 1)
 		{
 			var lo = Math.Max(s.X, t.X);
@@ -549,14 +550,29 @@ internal static class FlowEdgeRouter
 			var pos = sorted.Select(i => b.Outline == PortOutline.Centre ? (lo + hi) / 2 : Math.Clamp(i.Key, lo, hi)).ToArray();
 			if (b.Outline != PortOutline.Centre)
 			{
-				// ports that crowd a side (all arriving, or all leaving) are pushed apart as little as it takes to read as separate arrows (24px, or an even
-				// share of a narrow side), so an edge keeps as much of its straight run as it can
-				Separate(
-					pos,
-					lo,
-					hi,
-					pos.Length > 1 && sorted.All(i => i.IsSource == sorted[0].IsSource) && Bunched(pos, lo, hi) ? Math.Min(24, (hi - lo) / pos.Length) : 14
-				);
+				// ports that crowd a side (all arriving, or all leaving) are pushed apart as little as it takes to read as separate
+				// arrows (24px, or an even share of a narrow side). The middle port of a crowd stays where it is, so its edge keeps
+				// a straight run and only the others jog.
+				var crowd = pos.Length > 1 && sorted.All(i => i.IsSource == sorted[0].IsSource) && Bunched(pos, lo, hi);
+				if (!crowd)
+				{
+					Separate(pos, lo, hi, 14);
+				}
+				else
+				{
+					// the widest gap that still lets every anchored port stay where it is (a narrow box takes a narrower one)
+					var keys = (double[])pos.Clone();
+					foreach (var g in new[] { Math.Min(24, (hi - lo) / pos.Length), 18, 14 })
+					{
+						var trial = (double[])keys.Clone();
+						var anchors = AnchorCrowds(trial, g);
+						var before = anchors.Select(a => trial[a]).ToArray();
+						Separate(trial, lo, hi, g);
+						pos = trial;
+						if (anchors.Select((a, k) => Math.Abs(trial[a] - before[k]) < 0.01).All(ok => ok))
+							break;
+					}
+				}
 			}
 
 			var origin = alongX ? b.X : b.Y;
@@ -570,6 +586,30 @@ internal static class FlowEdgeRouter
 					sorted[i].Plan.TPort = pt;
 			}
 		}
+	}
+
+	// Each run of ports closer together than `gap` keeps its median port in place and spaces the others out from it.
+	private static List<int> AnchorCrowds(double[] sortedPos, double gap)
+	{
+		var anchors = new List<int>();
+		var i = 0;
+		while (i < sortedPos.Length)
+		{
+			var j = i;
+			while (j + 1 < sortedPos.Length && sortedPos[j + 1] - sortedPos[j] < gap)
+				j++;
+			if (j > i)
+			{
+				var anchor = i + ((j - i) / 2);
+				anchors.Add(anchor);
+				for (var k = i; k <= j; k++)
+					sortedPos[k] = sortedPos[anchor] + ((k - anchor) * gap);
+			}
+
+			i = j + 1;
+		}
+
+		return anchors;
 	}
 
 	// Ports crowd a side when two of them sit closer together than a third of the side allows, or than 24px.

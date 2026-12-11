@@ -53,7 +53,7 @@ internal static class ErEdgeRouter
 	/// <summary>
 	/// For short (single-gap) edges that cross another edge, try moving the single horizontal run to the top or bottom of the gap
 	/// (vertical at the exit or entry port instead of a separate label column). Keep a variant only if it strictly reduces that edge's
-	/// crossings and its label stays clear of every other edge and label.
+	/// crossings (or, at equal crossings, its bends) and its label stays clear of every other edge and label.
 	/// </summary>
 	private static void ReduceCrossingsByVariants(
 		GraphBuffer g,
@@ -122,7 +122,9 @@ internal static class ErEdgeRouter
 					continue;
 				var current = CrossingsOf(i, routes[i].Points);
 				var bracket = IsBracket(routes[i].Points);
-				if (current == 0 && !bracket)
+				var bends = routes[i].Points.Count - 2;
+				// a single-gap edge needs two bends at most: more means a jog next to a node that a variant can remove
+				if (current == 0 && !bracket && bends <= 2)
 					continue;
 
 				for (var variant = 1; variant <= 2; variant++)
@@ -132,7 +134,8 @@ internal static class ErEdgeRouter
 						pts.Reverse();
 					var hasLabel = input[routes[i].OriginalIndex].LabelWidth > 0;
 					var after = CrossingsOf(i, pts);
-					if (after > current || (after == current && !bracket) || (hasLabel && (label is null || !LabelClear(i, label.Value))))
+					var simpler = pts.Count - 2 < bends;
+					if (after > current || (after == current && !bracket && !simpler) || (hasLabel && (label is null || !LabelClear(i, label.Value))))
 						continue;
 					routes[i].ReplacePoints(pts);
 					if (hasLabel)

@@ -100,4 +100,32 @@ public class EdgeRoutingTests
 			}
 		}
 	}
+
+	// When two edges leave one box close together, only one of them gives way: the other keeps its straight run.
+	[Test]
+	public void A_crowded_side_keeps_one_edge_straight()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    user((User)) --> lb[Load balancer]
+			    subgraph app[Application]
+			        web[Web] --> api[API]
+			        api --> jobs[Jobs]
+			    end
+			    subgraph store[Storage]
+			        db[(Postgres)]
+			        obj[(Objects)]
+			    end
+			    lb --> web
+			    api --> db
+			    jobs --> obj
+			    jobs --> mail[Mailer]
+			    mail --> user
+			"""
+		);
+
+		var xs = Edge(g, "jobs", "obj").Points.Select(p => p.X).ToList();
+		(xs.Max() - xs.Min()).Should().BeLessThan(0.6, "the edge that can run straight does not jog because its neighbour crowds it");
+	}
 }
