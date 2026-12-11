@@ -550,6 +550,8 @@ internal static class FlowEdgeRouter
 	private const double CrossNear = 80;
 	private const double ShortEndCost = 12;
 	private const double MaxPortShift = 11;
+	// a line that bends and comes back, by no more than this, is made straight by moving a port off its slot
+	private const double StraightenJog = 28;
 	private const double TinyJog = 12;
 	private const double TitleCost = 500;
 	private const double LaneShare = 28;
@@ -1091,7 +1093,8 @@ internal static class FlowEdgeRouter
 			return pts;
 		var jog = vertical ? Math.Abs(pts[0].X - pts[3].X) : Math.Abs(pts[0].Y - pts[3].Y);
 		// ports sit at their slots on the side: only a jog small enough to read as a kink is worth moving a port for
-		if (jog is < 0.5 or > MaxPortShift)
+		// (a labelled edge keeps the narrow limit: its pill needs room beside the neighbours that a straighter line takes away)
+		if (jog is < 0.5 || jog > (p.Edge.LabelW > 0 ? MaxPortShift : StraightenJog))
 			return pts;
 		// the target's port moves onto the source's line; failing that, the source's port moves onto the target's line
 		if (vertical)
