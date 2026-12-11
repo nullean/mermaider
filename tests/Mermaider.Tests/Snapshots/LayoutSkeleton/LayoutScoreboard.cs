@@ -159,6 +159,8 @@ public class LayoutScoreboard
 				await File.WriteAllTextAsync(Path.Combine(outDir, "mjs", $"{c.Slug}.svg"), mjsSvg);
 				await File.WriteAllTextAsync(Path.Combine(outDir, "sources", $"{c.Slug}.mmd"), c.Source);
 
+				var lint = VisualLint.Run(positioned, graph.Direction);
+				await File.WriteAllLinesAsync(Path.Combine(runDir, $"{c.Slug}.lint.txt"), lint.Select(v => v.ToString()));
 				rows.Add(
 					new Row(
 						c.Slug,
@@ -166,7 +168,7 @@ public class LayoutScoreboard
 						SkeletonComparer.LayerAgreement(mjs, mine),
 						SkeletonComparer.MirrorToleratedOrderAgreement(mjs, mine),
 						SubgraphOrder(mjs, mine),
-						VisualLint.Run(positioned, graph.Direction).Count,
+						lint.Count,
 						Turns(positioned),
 						mjs.Edges.Sum(e => Math.Max(0, e.RouteSig.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - 1)),
 						positioned.Edges.Count,
