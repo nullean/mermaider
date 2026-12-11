@@ -109,7 +109,7 @@ internal static class FlowEdgeRouter
 				continue;
 			}
 
-			var (ss, ts) = ChooseSides(s, t, vertical, boxes);
+			var (ss, ts) = ChooseSides(s, t, vertical);
 			plans.Add(new Plan { Edge = e, S = s, T = t, SSide = ss, TSide = ts });
 		}
 
@@ -191,22 +191,14 @@ internal static class FlowEdgeRouter
 		return g is null || g.NodeIds.Contains(otherEnd) ? node : new Box("\u0002" + groupId, g.X, g.Y, g.W, g.H, PortOutline.Rectangle, node.Id);
 	}
 
-	private static (int SSide, int TSide) ChooseSides(Box s, Box t, bool vertical, IReadOnlyList<Box> boxes)
+	private static (int SSide, int TSide) ChooseSides(Box s, Box t, bool vertical)
 	{
-		// A back edge (target above source in a top-down flow) goes straight up when the way is free; otherwise it leaves
-		// and enters through the side facing the nearer outside edge, so it never shares ports with the forward edges.
+		// A back edge (target above source in a top-down flow) leaves through the top of the source and enters through the
+		// bottom of the target, straight up when the way is free.
+		// (mermaid.js does the same: the search threads the run between the boxes, and a loop round the outside is only the
+		// fallback when it finds no way, see Canonical)
 		if (vertical && t.Cy < s.Cy - 1)
-		{
-			var lo = Math.Max(s.X, t.X);
-			var hi = Math.Min(s.Right, t.Right);
-			var blocked = hi - lo < 10 || boxes.Any(b => b.Id != s.MemberId && b.Id != t.MemberId && b.Cy > t.Cy && b.Cy < s.Cy && b.Right > lo && b.X < hi);
-			if (blocked)
-			{
-				var mid = (boxes.Min(b => b.X) + boxes.Max(b => b.Right)) / 2;
-				var side = (s.Cx + t.Cx) / 2 >= mid ? 0 : 2;
-				return (side, side);
-			}
-		}
+			return (3, 1);
 
 		var dx = t.Cx - s.Cx;
 		var dy = t.Cy - s.Cy;
@@ -281,8 +273,22 @@ internal static class FlowEdgeRouter
 			var (lo, hi) = Usable(b, alongX);
 			var sorted = list.OrderBy(i => i.Key).ThenBy(i => i.Plan.Edge.Index).ToList();
 			var pos = sorted.Select(i => b.Outline == PortOutline.Centre ? (lo + hi) / 2 : Math.Clamp(i.Key, lo, hi)).ToArray();
-			if (b.Outline != PortOutline.Centre)
+			if (b.Outline != PortOutline.Centre && Environment.GetEnvironmentVariable("EXP_PORTS") == "centred")
+			{
+				// even slots across the usable side: one edge on the middle, two a third in from each end, and so on
+				for (var i = 0; i < pos.Length; i++)
+				{
+					var slot = lo + ((hi - lo) * (i + 1) / (pos.Length + 1));
+					// an edge that is nearly straight already keeps its straight run
+					pos[i] = Math.Abs(sorted[i].Key - slot) <= 10 ? Math.Clamp(sorted[i].Key, lo, hi) : slot;
+				}
+
 				Separate(pos, lo, hi, 14);
+			}
+			else if (b.Outline != PortOutline.Centre)
+			{
+				Separate(pos, lo, hi, 14);
+			}
 			var origin = alongX ? b.X : b.Y;
 			var size = alongX ? b.W : b.H;
 			for (var i = 0; i < sorted.Count; i++)

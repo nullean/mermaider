@@ -38,7 +38,18 @@ public class LayoutScoreboard
 
 	private sealed record Case(string Slug, string Kind, string Source);
 
-	private sealed record Row(string Slug, string Kind, double? Layer, double? Order, double? Subgraphs, int Lint, int Turns, int Edges, string? Error);
+	private sealed record Row(
+		string Slug,
+		string Kind,
+		double? Layer,
+		double? Order,
+		double? Subgraphs,
+		int Lint,
+		int Turns,
+		int TurnsMjs,
+		int Edges,
+		string? Error
+	);
 
 	private static IEnumerable<Case> Corpus()
 	{
@@ -157,6 +168,7 @@ public class LayoutScoreboard
 						SubgraphOrder(mjs, mine),
 						VisualLint.Run(positioned, graph.Direction).Count,
 						Turns(positioned),
+						mjs.Edges.Sum(e => Math.Max(0, e.RouteSig.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - 1)),
 						positioned.Edges.Count,
 						null
 					)
@@ -164,7 +176,7 @@ public class LayoutScoreboard
 			}
 			catch (Exception ex)
 			{
-				rows.Add(new Row(c.Slug, c.Kind, null, null, null, 0, 0, 0, ex.Message));
+				rows.Add(new Row(c.Slug, c.Kind, null, null, null, 0, 0, 0, 0, ex.Message));
 			}
 		}
 
