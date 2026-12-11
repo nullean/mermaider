@@ -801,6 +801,96 @@ internal static class FlowEdgeRouter
 				}
 			}
 		}
+
+		// A line that already runs towards a box from the left or the right, and would turn twice to come in through the top or
+		// the bottom, comes in through the side instead: one turn fewer. Only a plain rectangle takes a side port, and only at the
+		// middle of that side.
+		// (a line that climbs keeps leaving through the top and arriving through the bottom: that is its own rule)
+		foreach (var p in plans.Where(p => p.Fixed is null && p.Edge.LabelW <= 0 && p.SSide != 3 && p.TSide != 1).OrderBy(p => p.Edge.Index))
+		{
+			foreach (var atTarget in new[] { true, false })
+			{
+				var box = atTarget ? p.T : p.S;
+				if (box.Outline != PortOutline.Rectangle || box.Id.StartsWith('\u0002'))
+					continue;
+				var original = polylines[p.Edge.Index];
+				var work = atTarget ? original.ToList() : Enumerable.Reverse(original).ToList();
+				var n = work.Count;
+				if (n < 4)
+					continue;
+				LayoutPoint tip = work[n - 1], c = work[n - 2], b = work[n - 3], a = work[n - 4];
+				if (!(Vertical(tip, c) && Horizontal(c, b) && Vertical(b, a)))
+					continue;
+				var left = b.X < box.X - MinEnd;
+				var right = b.X > box.Right + MinEnd;
+				if (!left && !right)
+					continue;
+				var side = left ? 2 : 0;
+				var sideX = left ? box.X : box.Right;
+				var y = box.Cy;
+				// the run before the channel keeps its direction and stays long enough to read
+				if (Math.Sign(y - a.Y) != Math.Sign(b.Y - a.Y) || Math.Abs(y - a.Y) < MinEnd)
+					continue;
+				// a side that already has a port keeps its equal spacing: only an empty side takes the new one, at its middle
+				if (plans.Any(q => !ReferenceEquals(q, p) && ((q.S.Id == box.Id && q.SSide == side) || (q.T.Id == box.Id && q.TSide == side))))
+					continue;
+				var moved = work.Take(n - 3).ToList();
+				moved.Add(new LayoutPoint(b.X, y));
+				moved.Add(new LayoutPoint(sideX, y));
+				var forward = atTarget ? moved : Enumerable.Reverse(moved).ToList();
+				if (ValidatePath(p, forward.ToList(), boxes, groups) is null)
+					continue;
+				var clash = false;
+				for (var k = 0; k + 1 < forward.Count && !clash; k++)
+					clash = Clashes(p.Edge.Index, forward, k);
+				if (clash)
+					continue;
+				polylines[p.Edge.Index] = forward;
+				if (atTarget)
+					p.TSide = side;
+				else
+					p.SSide = side;
+			}
+		}
+
+		// A side that is left with one port (another one went to a side entry) has it back at the middle, when the line has a
+		// channel to absorb the move: a straight line stays as it is.
+		foreach (var p in plans.Where(p => p.Fixed is null).OrderBy(p => p.Edge.Index))
+		{
+			foreach (var atEnd in new[] { false, true })
+			{
+				var pts = polylines[p.Edge.Index];
+				var n = pts.Count;
+				if (n < 4)
+					continue;
+				var box = atEnd ? p.T : p.S;
+				var side = atEnd ? p.TSide : p.SSide;
+				if (box.Outline != PortOutline.Rectangle || box.Id.StartsWith('\u0002') || side is 0 or 2)
+					continue;
+				if (plans.Count(q => (q.S.Id == box.Id && q.SSide == side) || (q.T.Id == box.Id && q.TSide == side)) != 1)
+					continue;
+				var (tip, next, far) = atEnd ? (n - 1, n - 2, n - 3) : (0, 1, 2);
+				if (Math.Abs(pts[tip].X - pts[next].X) >= 0.5)
+					continue;
+				var d = box.Cx - pts[tip].X;
+				if (Math.Abs(d) is < 1 or > 30)
+					continue;
+				var moved = pts.ToList();
+				moved[tip] = new LayoutPoint(pts[tip].X + d, pts[tip].Y);
+				moved[next] = new LayoutPoint(pts[next].X + d, pts[next].Y);
+				var before = pts[far].X - pts[next].X;
+				var after = pts[far].X - moved[next].X;
+				if (Math.Sign(before) != Math.Sign(after) || Math.Abs(after) < 10)
+					continue;
+				if (ValidatePath(p, pts.ToList(), boxes, groups) is not null && ValidatePath(p, moved, boxes, groups) is null)
+					continue;
+				var clash = false;
+				for (var k = 0; k + 1 < moved.Count && !clash; k++)
+					clash = Clashes(p.Edge.Index, moved, k);
+				if (!clash)
+					polylines[p.Edge.Index] = moved;
+			}
+		}
 	}
 
 	// An edge written against a subgraph attaches to the subgraph's border rather than to the inner node it was mapped to.

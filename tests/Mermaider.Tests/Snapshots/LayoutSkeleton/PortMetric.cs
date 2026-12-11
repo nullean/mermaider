@@ -67,6 +67,43 @@ internal static class PortMetric
 				Add(id, dx > 0 ? 0 : 2, at.Y, at);
 		}
 
+		// how far each port sits from its slot
+		var deviation = new Dictionary<(string, int, double), double>();
+		foreach (var ((id, side), list) in sides)
+		{
+			if (!nodes.TryGetValue(id, out var n))
+				continue;
+			var along = side is 1 or 3;
+			var start = along ? n.X : n.Y;
+			var length = along ? n.Width : n.Height;
+			list.Sort();
+			for (var k = 0; k < list.Count; k++)
+				deviation[(id, side, Math.Round(list[k]))] = Math.Abs(list[k] - (start + (length * (k + 1) / (list.Count + 1))));
+		}
+
+		// A straight line whose one end sits on its slot and the other does not: that port was moved on purpose, to make the line
+		// straight instead of bending and coming back. It is not a miss.
+		var straightened = new HashSet<(string, int, double)>();
+		foreach (var e in g.Edges)
+		{
+			var pts = e.Points;
+			if (pts.Count != 2 || e.Source == e.Target)
+				continue;
+			var down = Math.Abs(pts[1].Y - pts[0].Y) >= Math.Abs(pts[1].X - pts[0].X);
+
+			(string, int, double) Key(string id, Point at, bool leaving, bool vertical, bool positive) =>
+				vertical ? (id, leaving == positive ? 1 : 3, Math.Round(at.X)) : (id, leaving == positive ? 0 : 2, Math.Round(at.Y));
+
+			var s0 = Key(e.Source, pts[0], true, down, down ? pts[1].Y > pts[0].Y : pts[1].X > pts[0].X);
+			var t0 = Key(e.Target, pts[1], false, down, down ? pts[1].Y > pts[0].Y : pts[1].X > pts[0].X);
+			var ds = deviation.TryGetValue(s0, out var a) ? a : 0;
+			var dt = deviation.TryGetValue(t0, out var b) ? b : 0;
+			if (ds <= Tolerance && dt > Tolerance)
+				_ = straightened.Add(t0);
+			else if (dt <= Tolerance && ds > Tolerance)
+				_ = straightened.Add(s0);
+		}
+
 		int ports = 0, misses = 0;
 		double worst = 0;
 		foreach (var ((id, side), list) in sides)
@@ -83,7 +120,7 @@ internal static class PortMetric
 				var dev = Math.Abs(list[k] - ideal);
 				ports++;
 				worst = Math.Max(worst, dev);
-				if (dev > Tolerance)
+				if (dev > Tolerance && !straightened.Contains((id, side, Math.Round(list[k]))))
 				{
 					misses++;
 					report?.Add(

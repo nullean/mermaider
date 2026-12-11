@@ -183,4 +183,35 @@ public class EdgeRoutingTests
 		var g = Layout("graph TD\n  E & F --> G & H");
 		RouteMetric.Measure(g).Overlaps.Should().Be(0);
 	}
+
+	// A line that has to run sideways to reach its target leaves through the side of its source, with one turn, instead of dropping
+	// out of the bottom, running along and dropping again.
+	[Test]
+	public void A_line_that_runs_sideways_leaves_through_the_side()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    user((User)) --> lb[Load balancer]
+			    subgraph app[Application]
+			        web[Web] --> api[API]
+			        api --> jobs[Jobs]
+			    end
+			    subgraph store[Storage]
+			        db[(Postgres)]
+			        obj[(Objects)]
+			    end
+			    lb --> web
+			    api --> db
+			    jobs --> obj
+			    jobs --> mail[Mailer]
+			    mail --> user
+			"""
+		);
+		var jobs = Node(g, "jobs");
+		var mail = Edge(g, "jobs", "mail");
+		mail.Points.Count.Should().Be(3, "one turn");
+		mail.Points[0].X.Should().BeApproximately(jobs.X + jobs.Width, 1.5, "it leaves through the right side of Jobs");
+		mail.Points[0].Y.Should().BeApproximately(jobs.Y + (jobs.Height / 2), 1.5, "at the middle of that side");
+	}
 }

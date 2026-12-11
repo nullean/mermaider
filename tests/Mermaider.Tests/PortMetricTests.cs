@@ -58,4 +58,15 @@ public class PortMetricTests
 		// a's bottom has one port; b's top and c's top have one each
 		PortMetric.Measure(g).Ports.Should().Be(3);
 	}
+
+	[Test]
+	public void A_port_moved_to_make_a_line_straight_is_not_a_miss()
+	{
+		// a's port is on its slot, b's was moved 20px so the line is straight
+		var g = Graph([Box("a", 0, 0), Box("b", 20, 100)], [Line("a", "b", (50, 40), (50, 100))]);
+		PortMetric.Measure(g).Misses.Should().Be(0);
+		// the same ports with a bend in the line are both judged
+		var bent = Graph([Box("a", 0, 0), Box("b", 20, 100)], [Line("a", "b", (50, 40), (50, 70), (40, 70), (40, 100))]);
+		PortMetric.Measure(bent).Misses.Should().Be(1);
+	}
 }
