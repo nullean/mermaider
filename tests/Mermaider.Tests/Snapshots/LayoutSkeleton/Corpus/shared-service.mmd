@@ -1,0 +1,29 @@
+flowchart TB
+    subgraph web[Web]
+        w1[Frontend]
+        w2[BFF]
+    end
+    subgraph svc[Services]
+        s1[Orders]
+        s2[Billing]
+        s3[Catalog]
+    end
+    subgraph infra[Infrastructure]
+        auth[Auth]
+        q[(Queue)]
+        log[Logging]
+    end
+    w1 --> w2
+    w2 --> s1
+    w2 --> s3
+    s1 --> s2
+    s1 --> q
+    s2 --> q
+    w2 --> auth
+    s1 --> auth
+    s2 --> auth
+    s3 --> auth
+    s1 --> log
+    s2 --> log
+    s3 --> log
+    w2 --> log

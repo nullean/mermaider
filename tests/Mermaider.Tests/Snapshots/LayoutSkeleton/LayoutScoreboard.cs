@@ -1,0 +1,198 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Mermaider.Examples;
+using Mermaider.Layout;
+using Mermaider.Models;
+using Mermaider.Parsing;
+
+namespace Mermaider.Tests.Snapshots.LayoutSkeleton;
+
+/// <summary>
+/// Measures flowchart layout against mermaid.js over the gallery flowcharts plus the compound-diagram corpus in
+/// <c>Corpus/*.mmd</c>, and writes a static comparison site so a layout change can be judged by eye and by number.
+/// <para>
+/// Run it once per state of the code, with a label for each:
+/// </para>
+/// <code>
+/// SCOREBOARD_OUT=/tmp/board SCOREBOARD_LABEL=before dotnet run --project tests/Mermaider.Tests -- --treenode-filter "*LayoutScoreboard*"
+/// # change the layout
+/// SCOREBOARD_OUT=/tmp/board SCOREBOARD_LABEL=after dotnet run --project tests/Mermaider.Tests -- --treenode-filter "*LayoutScoreboard*"
+/// open /tmp/board/index.html
+/// </code>
+/// <para>
+/// The site compares any two labels row by row: agreement with mermaid.js (layers, order within a layer, order of sibling
+/// subgraphs), the visual lint count, and the number of corner turns in all routes. mermaid.js references for the corpus
+/// are rendered once with the repo's <c>mmdc</c> install and cached in the gitignored <c>Snapshots/Reference/mermaidjs</c>.
+/// Without <c>SCOREBOARD_OUT</c> the test does nothing.
+/// </para>
+/// </summary>
+public class LayoutScoreboard
+{
+	private static string Here([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
+
+	private static readonly string IrDir = Path.Combine(Here(), "Reference");
+	private static readonly string MjsDir = Path.Combine(Here(), "..", "Reference", "mermaidjs");
+	private static readonly string CorpusDir = Path.Combine(Here(), "Corpus");
+	private static readonly string SiteTemplate = Path.Combine(Here(), "Scoreboard", "index.html");
+
+	private sealed record Case(string Slug, string Kind, string Source);
+
+	private sealed record Row(string Slug, string Kind, double? Layer, double? Order, double? Subgraphs, int Lint, int Turns, int Edges, string? Error);
+
+	private static IEnumerable<Case> Corpus()
+	{
+		foreach (var slug in Directory
+			.EnumerateFiles(IrDir, "*.mjs.ir.txt")
+			.Select(p => Path.GetFileName(p)[..^".mjs.ir.txt".Length])
+			.Order(StringComparer.Ordinal))
+		{
+			var ex = DiagramExamples.All.SingleOrDefault(e => e.Slug == slug && e.Category == DiagramCategory.Flowchart);
+			if (ex is not null)
+				yield return new Case(slug, "gallery", ex.Source);
+		}
+
+		foreach (var file in Directory.EnumerateFiles(CorpusDir, "*.mmd").Order(StringComparer.Ordinal))
+			yield return new Case(Path.GetFileNameWithoutExtension(file), "corpus", File.ReadAllText(file));
+	}
+
+	private static (MermaidGraph Graph, PositionedGraph Positioned) Layout(string source)
+	{
+		var (cleaned, _) = DiagramPreprocessor.Process(source);
+		var graph = FlowchartParser.Parse(MermaidRenderer.PreprocessLines(cleaned));
+		return (graph, LightweightLayoutEngine.Layout(graph));
+	}
+
+	// Number of corner turns over all routes, after dropping repeated and collinear points.
+	private static int Turns(PositionedGraph g)
+	{
+		var turns = 0;
+		foreach (var e in g.Edges)
+		{
+			var pts = new List<(double X, double Y)>();
+			foreach (var p in e.Points)
+			{
+				if (pts.Count == 0 || Math.Abs(pts[^1].X - p.X) > 0.5 || Math.Abs(pts[^1].Y - p.Y) > 0.5)
+					pts.Add((p.X, p.Y));
+			}
+
+			for (var i = 1; i + 1 < pts.Count; i++)
+			{
+				var horizontalIn = Math.Abs(pts[i].Y - pts[i - 1].Y) <= 0.5;
+				var horizontalOut = Math.Abs(pts[i + 1].Y - pts[i].Y) <= 0.5;
+				var verticalIn = Math.Abs(pts[i].X - pts[i - 1].X) <= 0.5;
+				var verticalOut = Math.Abs(pts[i + 1].X - pts[i].X) <= 0.5;
+				if ((horizontalIn && verticalOut) || (verticalIn && horizontalOut))
+					turns++;
+				else if (!(horizontalIn && horizontalOut) && !(verticalIn && verticalOut))
+					turns++; // a diagonal joint counts as a turn too
+			}
+		}
+
+		return turns;
+	}
+
+	// Fraction of sibling subgraph pairs that stack in the same order as in mermaid.js (the same layer, or one before the other).
+	private static double? SubgraphOrder(LayoutSkeleton reference, LayoutSkeleton actual)
+	{
+		var actualById = actual.Groups.ToDictionary(g => g.Id, StringComparer.Ordinal);
+		var agree = 0;
+		var total = 0;
+		foreach (var siblings in reference.Groups.GroupBy(g => g.ParentId ?? string.Empty, StringComparer.Ordinal))
+		{
+			var list = siblings.Where(g => actualById.ContainsKey(g.Id)).ToList();
+			for (var i = 0; i < list.Count; i++)
+			{
+				for (var j = i + 1; j < list.Count; j++)
+				{
+					total++;
+					var r = Math.Sign(list[i].Layer - list[j].Layer);
+					var a = Math.Sign(actualById[list[i].Id].Layer - actualById[list[j].Id].Layer);
+					if (r == a)
+						agree++;
+				}
+			}
+		}
+
+		return total == 0 ? null : (double)agree / total;
+	}
+
+	private static async Task<string> MjsSvg(Case c)
+	{
+		Directory.CreateDirectory(MjsDir);
+		var path = Path.Combine(MjsDir, $"{c.Slug}.svg");
+		if (!File.Exists(path))
+			await File.WriteAllTextAsync(path, await MmdcRenderer.RenderAsync(c.Source));
+		return await File.ReadAllTextAsync(path);
+	}
+
+	[Test]
+	public async Task Write_scoreboard()
+	{
+		var outDir = Environment.GetEnvironmentVariable("SCOREBOARD_OUT");
+		if (string.IsNullOrEmpty(outDir))
+			return;
+
+		var label = Environment.GetEnvironmentVariable("SCOREBOARD_LABEL") ?? "run";
+		var runDir = Path.Combine(outDir, "runs", label);
+		Directory.CreateDirectory(runDir);
+		Directory.CreateDirectory(Path.Combine(outDir, "mjs"));
+		Directory.CreateDirectory(Path.Combine(outDir, "sources"));
+
+		var rows = new List<Row>();
+		foreach (var c in Corpus())
+		{
+			try
+			{
+				var (graph, positioned) = Layout(c.Source);
+				var mine = MermaiderGraphSkeletonExtractor.Extract(graph, positioned);
+				var mjsSvg = await MjsSvg(c);
+				var irPath = Path.Combine(IrDir, $"{c.Slug}.mjs.ir.txt");
+				var mjs = c.Kind == "gallery" && File.Exists(irPath)
+					? LayoutSkeleton.Parse(await File.ReadAllTextAsync(irPath))
+					: MermaidJsFlowchartSkeletonExtractor.Extract(mjsSvg, c.Source);
+
+				await File.WriteAllTextAsync(Path.Combine(runDir, $"{c.Slug}.svg"), MermaidRenderer.RenderSvg(c.Source));
+				await File.WriteAllTextAsync(Path.Combine(outDir, "mjs", $"{c.Slug}.svg"), mjsSvg);
+				await File.WriteAllTextAsync(Path.Combine(outDir, "sources", $"{c.Slug}.mmd"), c.Source);
+
+				rows.Add(
+					new Row(
+						c.Slug,
+						c.Kind,
+						SkeletonComparer.LayerAgreement(mjs, mine),
+						SkeletonComparer.MirrorToleratedOrderAgreement(mjs, mine),
+						SubgraphOrder(mjs, mine),
+						VisualLint.Run(positioned, graph.Direction).Count,
+						Turns(positioned),
+						positioned.Edges.Count,
+						null
+					)
+				);
+			}
+			catch (Exception ex)
+			{
+				rows.Add(new Row(c.Slug, c.Kind, null, null, null, 0, 0, 0, ex.Message));
+			}
+		}
+
+		var json = JsonSerializer.Serialize(new { label, created = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture), rows });
+		await File.WriteAllTextAsync(Path.Combine(runDir, "scoreboard.json"), json);
+		await WriteSite(outDir);
+		Console.WriteLine($"Scoreboard '{label}': {rows.Count} diagrams, open {Path.Combine(outDir, "index.html")}");
+	}
+
+	// data.js lists every run found under runs/, oldest first, so the page needs no server.
+	private static async Task WriteSite(string outDir)
+	{
+		var runs = Directory
+			.EnumerateDirectories(Path.Combine(outDir, "runs"))
+			.Select(d => Path.Combine(d, "scoreboard.json"))
+			.Where(File.Exists)
+			.Select(p => (Json: File.ReadAllText(p), Created: File.GetLastWriteTimeUtc(p)))
+			.OrderBy(r => r.Created)
+			.Select(r => r.Json);
+		await File.WriteAllTextAsync(Path.Combine(outDir, "data.js"), "window.SCOREBOARD = [" + string.Join(",", runs) + "];\n");
+		File.Copy(SiteTemplate, Path.Combine(outDir, "index.html"), true);
+	}
+}

@@ -1,0 +1,38 @@
+flowchart TB
+    subgraph SRV_A["Server A"]
+        subgraph SCH_A1["Schema A1"]
+            T1[T1]
+            T2[T2]
+        end
+        subgraph SCH_B1["Schema B1"]
+            S1[S1]
+            S2[S2]
+        end
+    end
+    subgraph SRV_B["Server B"]
+        subgraph SCH_A2["Schema A2"]
+            TW1[TW1]
+            PW1[PW1]
+        end
+        subgraph SCH_C2["Schema C2"]
+            E1[E1]
+            E2[E2]
+        end
+    end
+    subgraph APPS["Applications"]
+        X[X]
+        Y[Y]
+        W[W]
+        R1[R1]
+    end
+    X --> T1
+    X --> T2
+    T1 --> S1
+    S1 --> S2
+    S2 --> TW1
+    Y --> S1
+    TW1 --> PW1
+    PW1 --> E1
+    E2 --> E1
+    E1 --> W
+    TW1 --> R1

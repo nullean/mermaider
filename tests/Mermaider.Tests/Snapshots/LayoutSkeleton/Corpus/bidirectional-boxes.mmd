@@ -1,0 +1,15 @@
+flowchart TB
+    subgraph prod[Producers]
+        p1[P1]
+        p2[P2]
+        p3[P3]
+    end
+    subgraph cons[Consumers]
+        c1[C1]
+        c2[C2]
+    end
+    p1 --> c1
+    p2 --> c1
+    p3 --> c2
+    c1 -->|ack| p1
+    c2 -->|ack| p3

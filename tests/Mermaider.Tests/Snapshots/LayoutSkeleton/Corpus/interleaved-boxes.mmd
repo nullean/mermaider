@@ -1,0 +1,16 @@
+flowchart TB
+    subgraph left[Left]
+        l1[L1]
+        l2[L2]
+        l3[L3]
+    end
+    subgraph right[Right]
+        r1[R1]
+        r2[R2]
+        r3[R3]
+    end
+    l1 --> r1
+    r1 --> l2
+    l2 --> r2
+    r2 --> l3
+    l3 --> r3

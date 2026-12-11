@@ -52,6 +52,9 @@ skills, and `mise run release` for the current draft.
   Nullean.Snapshots for golden file snapshots (`value.Should().MatchSnapshot(...)`; SVGs pass `SvgSnapshotFormat.Instance`).
   Verified files live in `tests/Mermaider.Tests/.snapshots/`, received ones in `.artifacts/.snapshots/received/`; review
   and accept them with `dotnet snap` (a local tool), or `SNAPSHOT_ACCEPT=1` outside CI. Nothing is ever accepted for you
+- Judge a layout change against mermaid.js with the scoreboard: run `LayoutScoreboard` once per state of the code with
+  `SCOREBOARD_OUT=<dir> SCOREBOARD_LABEL=<name>` (see the class comment), then open `<dir>/index.html` to compare two runs by
+  number and by eye. The compound-diagram corpus lives in `tests/Mermaider.Tests/Snapshots/LayoutSkeleton/Corpus/`
 - Package versions live only in `Directory.Packages.props`; a `PackageReference` never carries a `Version`
 - Every package ships an agent skill at `src/<Project>/skills/<name>/SKILL.md`, written from the code. Change it with
   the public API it describes, and compile its snippets before committing
