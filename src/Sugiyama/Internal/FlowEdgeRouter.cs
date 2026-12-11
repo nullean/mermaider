@@ -836,7 +836,7 @@ internal static class FlowEdgeRouter
 				// a labelled edge's pill sits on its run, so the ports next to it keep clear of the pill; narrow sides still
 				// keep the arrowheads apart
 				var pill = sorted.Max(i => i.Plan.Edge.LabelW);
-				Separate(pos, lo, hi, pill > 0 ? Math.Clamp((pill / 2) + 8, 14, Math.Max(14, (hi - lo) / Math.Max(1, pos.Length))) : 14);
+				Separate(pos, lo, hi, pill > 0 ? Math.Clamp((pill / 2) + 8, 14, Math.Max(14, (hi - lo) / Math.Max(1, pos.Length - 1))) : 14);
 			}
 
 			var origin = alongX ? b.X : b.Y;
@@ -1042,6 +1042,16 @@ internal static class FlowEdgeRouter
 		ValidatePath(p, Simplify(p.Edge.Hint!.ToList()), boxes, groups);
 #pragma warning restore IDE0370
 
+	private static bool RidesBorder(GroupBox g, double x0, double y0, double x1, double y1)
+	{
+		const double Rail = 4;
+		if (x1 - x0 < 0.5)
+			return (Math.Abs(x0 - g.X) < Rail || Math.Abs(x0 - (g.X + g.W)) < Rail) && Math.Min(y1, g.Y + g.H) - Math.Max(y0, g.Y) > 2;
+		if (y1 - y0 < 0.5)
+			return (Math.Abs(y0 - g.Y) < Rail || Math.Abs(y0 - (g.Y + g.H)) < Rail) && Math.Min(x1, g.X + g.W) - Math.Max(x0, g.X) > 2;
+		return false;
+	}
+
 	private static List<LayoutPoint>? ValidatePath(Plan p, List<LayoutPoint> pts, IReadOnlyList<Box> boxes, IReadOnlyList<GroupBox> groups)
 	{
 		if (pts.Count < 2)
@@ -1076,6 +1086,9 @@ internal static class FlowEdgeRouter
 				if (!hasS && !hasT && mx > g.X && mx < g.X + g.W && my > g.Y && my < g.Y + g.H)
 					return null;
 				if (g.LabelW > 0 && x1 > g.X + 2 && x0 < g.X + g.LabelW && y1 > g.Y + 2 && y0 < g.Y + 28)
+					return null;
+				// a run that rides a border of a group it has nothing to do with reads as part of that group
+				if (!hasS && !hasT && RidesBorder(g, x0, y0, x1, y1))
 					return null;
 			}
 		}
@@ -1934,6 +1947,8 @@ internal static class FlowEdgeRouter
 			foreach (var g in foreign)
 			{
 				if (mx > g.X && mx < g.X + g.W && my > g.Y && my < g.Y + g.H)
+					cost += ForeignGroupCost + (len * 2);
+				else if (RidesBorder(g, Math.Min(x0, x1), Math.Min(y0, y1), Math.Max(x0, x1), Math.Max(y0, y1)))
 					cost += ForeignGroupCost + (len * 2);
 				// running alongside a foreign subgraph border reads as belonging to it
 				else if (nd is 0 or 2 && mx > g.X && mx < g.X + g.W && (Math.Abs(my - (g.Y - Margin)) < 0.6 || Math.Abs(my - (g.Y + g.H + Margin)) < 0.6))
