@@ -14,7 +14,7 @@ namespace Mermaider.Native;
 /// Keys: <c>theme</c> (a built-in theme name, the base for the colours), then colours that override it
 /// (<c>bg fg line accent muted surface border default success failure warning info</c>), <c>dataPalette</c> (an array
 /// of colours), <c>font monoFont fontSize</c> (strings), <c>style</c> (<c>quiet blueprint tonal</c>), <c>gradient</c>
-/// <c>transparent</c> <c>roundedEdges</c> (booleans), <c>tint</c> <c>padding</c> <c>nodeSpacing</c> <c>layerSpacing</c>
+/// <c>transparent</c> <c>roundedEdges</c> <c>resolveColors</c> (booleans), <c>tint</c> <c>padding</c> <c>nodeSpacing</c> <c>layerSpacing</c>
 /// (numbers) and <c>elevation</c> (0 to 2); for a diagram with an <c>animate</c> block, <c>motion</c> (<c>calm</c>,
 /// <c>crisp</c>, <c>still</c>) and <c>mode</c> (<c>loop</c>, <c>once</c>, <c>scrub</c>).
 /// </remarks>
@@ -132,6 +132,7 @@ internal static class NativeOptions
 				"gradient" => options with { Gradient = Flag(value, "gradient") },
 				"transparent" => options with { Transparent = Flag(value, "transparent") },
 				"roundedEdges" => options with { RoundedEdges = Flag(value, "roundedEdges") },
+				"resolveColors" => options with { ResolveColors = Flag(value, "resolveColors") },
 				"tint" => options with { Tint = Number(value, "tint") },
 				"padding" => options with { Padding = Number(value, "padding") },
 				"nodeSpacing" => options with { NodeSpacing = Number(value, "nodeSpacing") },

@@ -42,6 +42,7 @@ typo is never a silently unthemed diagram.
 | `font` `monoFont` `fontSize` | Strings: `"Inter"`, `"ui-monospace"`, `"14px"`. |
 | `style` | `"quiet"`, `"blueprint"` or `"tonal"`. |
 | `gradient` `transparent` `roundedEdges` | Booleans. |
+| `resolveColors` | Boolean. Literal colours (`#RRGGBB`, `rgba()`) instead of CSS variables and `color-mix()`, for SVG renderers that are not browsers (CoreGraphics, Svg.Skia, librsvg). Animated diagrams honour it too. |
 | `tint` `padding` `nodeSpacing` `layerSpacing` | Numbers. `elevation` is 0 to 2. |
 | `motion` `mode` | For a diagram with an [`animate` block](https://github.com/nullean/mermaider/tree/main/src/Mermaider.Animate): `"calm"`, `"crisp"` or `"still"`; `"loop"`, `"once"` or `"scrub"`. |
 

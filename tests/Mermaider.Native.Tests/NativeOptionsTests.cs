@@ -31,7 +31,7 @@ public class NativeOptionsTests
 			"""
 			{"bg":"#111111","fg":"#eeeeee","line":"#333333","accent":"#ff8800","muted":"#888888","surface":"#222222","border":"#444444",
 			 "font":"Inter","monoFont":"Menlo","fontSize":"14px","style":"Blueprint","gradient":false,"transparent":false,
-			 "roundedEdges":false,"tint":0.8,"padding":12,"nodeSpacing":30,"layerSpacing":50,"elevation":2,
+			 "roundedEdges":false,"resolveColors":true,"tint":0.8,"padding":12,"nodeSpacing":30,"layerSpacing":50,"elevation":2,
 			 "dataPalette":["#aa0000","#00aa00"]}
 			"""
 		);
@@ -45,6 +45,7 @@ public class NativeOptionsTests
 		options.Gradient.Should().BeFalse();
 		options.Transparent.Should().BeFalse();
 		options.RoundedEdges.Should().BeFalse();
+		options.ResolveColors.Should().BeTrue();
 		options.Tint.Should().Be(0.8);
 		options.Padding.Should().Be(12);
 		options.NodeSpacing.Should().Be(30);
