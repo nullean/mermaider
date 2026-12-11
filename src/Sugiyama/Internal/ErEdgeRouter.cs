@@ -316,6 +316,21 @@ internal static class ErEdgeRouter
 			{
 				if (x < g.X[node] + CornerInset || x > g.X[node] + g.NodeWidths[node] - CornerInset)
 					return false;
+				// a lone port belongs in the middle of its side: it may slide only within the middle third
+				var others = 0;
+				for (var o = 0; o < routes.Count; o++)
+				{
+					if (o == ri)
+						continue;
+					foreach (var q in new[] { routes[o].Points[0], routes[o].Points[^1] })
+					{
+						if (Math.Abs(q.Y - port.Y) < 1 && NodeAt(q) == node)
+							others++;
+					}
+				}
+
+				if (others == 0 && Math.Abs(x - (g.X[node] + (g.NodeWidths[node] / 2))) > g.NodeWidths[node] / 6)
+					return false;
 				for (var o = 0; o < routes.Count; o++)
 				{
 					if (o == ri)
