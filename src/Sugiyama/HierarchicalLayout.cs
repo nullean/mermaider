@@ -67,13 +67,7 @@ public static class HierarchicalLayout
 			Index(sg);
 
 		// Global node ranks, only computed when some level has items that reference each other in a cycle
-		var nodeRanks = new Lazy<Dictionary<string, int>>(() => GlobalNodeRanks(input));
-		var nodeCycles = new Lazy<Dictionary<string, int>>(
-			() => StronglyConnected(
-				input.Nodes.Select(n => n.Id).ToList(),
-				input.Edges.Where(e => nodeById.ContainsKey(e.Source) && nodeById.ContainsKey(e.Target)).ToList()
-			)
-		);
+		var nodeRanks = new Lazy<Dictionary<string, int>>(() => BestNodeRanks(input, options, id => PathOf(id).Count == 0));
 
 		List<string> PathOf(string node) => paths.TryGetValue(node, out var p) ? p : [];
 
@@ -159,15 +153,22 @@ public static class HierarchicalLayout
 
 			// Mutually-referencing items (a cycle through subgraph boxes) are ordered by the order that turns the fewest edges backwards;
 			// only the layout copy of the edges is re-oriented.
-			itemEdges = OrientByNodeRanks(
+			var (byRank, closing) = OrientByNodeRanks(
 				itemNodes.Select(n => n.Id).ToList(),
 				OrientByMajority(itemEdges),
 				itemOrigin,
 				input.Edges,
 				ItemOf,
-				nodeRanks.Value,
-				nodeCycles.Value
+				nodeRanks.Value
 			);
+			itemEdges = byRank;
+			if (closing >= 0)
+			{
+				// the one edge that runs against the flow of the nodes closes the loop: it is drawn around the outside, not laid out
+				itemOrigin.RemoveAt(closing);
+				itemEdges.RemoveAt(closing);
+			}
+
 			itemEdges = OrientCycles(itemNodes.Select(n => n.Id).ToList(), itemEdges);
 
 			// A long back edge (closing a cycle of three or more items) is drawn as a loop around the outside; keeping it in the
@@ -552,61 +553,22 @@ public static class HierarchicalLayout
 	}
 
 	/// <summary>
-	/// Longest-path ranks over the whole node graph (back edges found by a depth-first walk are ignored), with pure sources
-	/// pulled down next to their first consumer, the way a global ranking places them. Only used to order items that sit in a cycle.
+	/// Ranks the whole graph, trying the node order the layout was given and the order with the nodes that sit in no subgraph
+	/// first, and keeps the ranking that turns the fewest edges backwards. Where cycles are broken depends on where the walk
+	/// starts, and a cycle should be broken at the fewest edges; a tie takes the plain nodes first, the order mermaid.js walks them in.
 	/// </summary>
-	private static Dictionary<string, int> GlobalNodeRanks(LayoutGraph input)
+	private static Dictionary<string, int> BestNodeRanks(LayoutGraph input, LayoutOptions options, Func<string, bool> inNoSubgraph)
 	{
-		var ids = input.Nodes.Select(n => n.Id).ToList();
-		var succ = ids.ToDictionary(i => i, _ => new List<string>(), StringComparer.Ordinal);
-		foreach (var e in input.Edges)
-		{
-			if (e.Source != e.Target && succ.TryGetValue(e.Source, out var list) && succ.ContainsKey(e.Target))
-				list.Add(e.Target);
-		}
+		var given = SugiyamaLayout.RankNodes(input, options);
+		var looseFirst = input.Nodes.Where(n => inNoSubgraph(n.Id)).Concat(input.Nodes.Where(n => !inNoSubgraph(n.Id))).ToList();
+		if (looseFirst.Count == 0 || looseFirst.Zip(input.Nodes, (a, b) => a.Id == b.Id).All(same => same))
+			return given;
 
-		var state = new Dictionary<string, int>(StringComparer.Ordinal); // 1 = on the stack, 2 = done
-		var finished = new List<string>();
-		var forward = ids.ToDictionary(i => i, _ => new List<string>(), StringComparer.Ordinal);
+		var alternative = SugiyamaLayout.RankNodes(input with { Nodes = looseFirst }, options);
 
-		void Visit(string v)
-		{
-			state[v] = 1;
-			foreach (var w in succ[v])
-			{
-				var st = state.GetValueOrDefault(w);
-				if (st == 1)
-					continue; // back edge
-				forward[v].Add(w);
-				if (st == 0)
-					Visit(w);
-			}
+		int Backwards(Dictionary<string, int> r) => input.Edges.Count(e => r.TryGetValue(e.Source, out var a) && r.TryGetValue(e.Target, out var b) && a > b);
 
-			state[v] = 2;
-			finished.Add(v);
-		}
-
-		foreach (var id in ids)
-		{
-			if (!state.ContainsKey(id))
-				Visit(id);
-		}
-
-		var rank = ids.ToDictionary(i => i, _ => 0, StringComparer.Ordinal);
-		var hasPred = new HashSet<string>(StringComparer.Ordinal);
-		for (var i = finished.Count - 1; i >= 0; i--)
-		{
-			var v = finished[i];
-			foreach (var w in forward[v])
-			{
-				rank[w] = Math.Max(rank[w], rank[v] + 1);
-				_ = hasPred.Add(w);
-			}
-		}
-
-		foreach (var v in finished.Where(v => !hasPred.Contains(v) && forward[v].Count > 0))
-			rank[v] = forward[v].Min(w => rank[w]) - 1;
-		return rank;
+		return Backwards(given) < Backwards(alternative) ? given : alternative;
 	}
 
 	/// <summary>
@@ -614,14 +576,13 @@ public static class HierarchicalLayout
 	/// order at the item level, but the nodes inside them do. Each item in such a cycle is placed by the global rank at which its
 	/// flow first leaves it, and the edges of the cycle are pointed along that order. Items outside a cycle are untouched.
 	/// </summary>
-	private static List<LayoutEdge> OrientByNodeRanks(
+	private static (List<LayoutEdge> Edges, int Closing) OrientByNodeRanks(
 		List<string> ids,
 		List<LayoutEdge> edges,
 		List<int> origin,
 		IReadOnlyList<LayoutEdge> nodeEdges,
 		Func<string, string> itemOf,
-		Dictionary<string, int> rank,
-		Dictionary<string, int> nodeScc
+		Dictionary<string, int> rank
 	)
 	{
 		var scc = StronglyConnected(ids, edges);
@@ -633,28 +594,7 @@ public static class HierarchicalLayout
 			.Select(g => g.Key)
 			.ToHashSet();
 		if (boxesIn.Count == 0)
-			return edges;
-
-		// A cycle that is also a cycle between the nodes themselves has no true order to recover: the ranks of its nodes
-		// depend on where the walk starts. Only a cycle that exists between the boxes alone is ordered by node rank.
-		var real = new HashSet<int>();
-		foreach (var oi in origin)
-		{
-			var orig = nodeEdges[oi];
-			var from = itemOf(orig.Source);
-			var to = itemOf(orig.Target);
-			if (
-				from != to && scc.TryGetValue(from, out var c) && scc.TryGetValue(to, out var c2) && c == c2 && nodeScc.TryGetValue(
-					orig.Source,
-					out var n1
-				) && nodeScc.TryGetValue(orig.Target, out var n2) && n1 == n2
-			)
-				_ = real.Add(c);
-		}
-
-		boxesIn.ExceptWith(real);
-		if (boxesIn.Count == 0)
-			return edges;
+			return (edges, -1);
 
 		// the layout copy of an edge may be turned around; the node edge it came from is not
 		var leaves = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -671,11 +611,16 @@ public static class HierarchicalLayout
 
 		int Key(string id) => leaves.GetValueOrDefault(id, int.MaxValue);
 
-		return edges.Select(
-			e => scc[e.Source] == scc[e.Target] && boxesIn.Contains(scc[e.Source]) && Key(e.Source) > Key(e.Target)
-				? e with { Source = e.Target, Target = e.Source }
-				: e
-		).ToList();
+		static bool IsBox(string id) => id.StartsWith("\u0001sg:", StringComparison.Ordinal);
+
+		bool Against(LayoutEdge e) => scc[e.Source] == scc[e.Target] && boxesIn.Contains(scc[e.Source]) && Key(e.Source) > Key(e.Target);
+
+		// A single edge against the flow, in a cycle of three or more items, is the one that closes the loop (a bundle between two
+		// boxes is not: it carries several node edges)
+		var against = Enumerable.Range(0, edges.Count).Where(i => Against(edges[i])).ToList();
+		var closing = against.Count == 1 && ids.Count(i => scc[i] == scc[edges[against[0]].Source]) >= 3 &&
+			!(IsBox(edges[against[0]].Source) && IsBox(edges[against[0]].Target)) ? against[0] : -1;
+		return (edges.Select(e => Against(e) ? e with { Source = e.Target, Target = e.Source } : e).ToList(), closing);
 	}
 
 	/// <summary>Items that reference each other (edges in both directions) are laid out in the direction that carries more edges.</summary>

@@ -27,6 +27,31 @@ public static class SugiyamaLayout
 		return ComputeMultiComponent(input, components, options);
 	}
 
+	/// <summary>
+	/// The layer of every node when the whole graph is ranked at once (cycles broken by <see cref="CycleRemover"/>, subgraphs kept
+	/// contiguous by <see cref="NestingGraphRanker"/>), the way a global ranking places them. Only the ranking runs: no ordering,
+	/// no coordinates. <see cref="HierarchicalLayout"/> uses it to order subgraph boxes by the flow between their nodes.
+	/// </summary>
+	internal static Dictionary<string, int> RankNodes(LayoutGraph input, LayoutOptions options)
+	{
+		using var buf = BuildBuffer(input);
+		CycleRemover.Run(buf);
+		if (input.Subgraphs.Count > 0)
+		{
+			var (looseNodes, groups) = BuildNestingGroups(input, buf);
+			LayerAssigner.Run(buf, options.NaturalBackEdgeRouting, looseNodes, groups, options.ReverseSourceOrder);
+		}
+		else
+		{
+			LayerAssigner.Run(buf, options.NaturalBackEdgeRouting, reverseSourceOrder: options.ReverseSourceOrder);
+		}
+
+		var ranks = new Dictionary<string, int>(buf.RealNodeCount, StringComparer.Ordinal);
+		for (var i = 0; i < buf.RealNodeCount; i++)
+			ranks[buf.NodeIds[i]] = buf.Layers[i];
+		return ranks;
+	}
+
 	private static LayoutResult ComputeSingle(LayoutGraph input, LayoutOptions options)
 	{
 		using var buf = BuildBuffer(input);
