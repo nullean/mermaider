@@ -50,6 +50,13 @@ public sealed record RenderOptions
 	/// </summary>
 	public string? MonoFont { get; init; }
 
+	/// <summary>
+	/// Emit literal colours (<c>#RRGGBB</c>, <c>rgba()</c> for translucent ones) instead of CSS custom properties and
+	/// <c>color-mix()</c>, for renderers that are not browsers (Svg.Skia, SharpVectors, librsvg …). The SVG then no longer
+	/// follows CSS variables, so live theme switching is lost. Default: false.
+	/// </summary>
+	public bool ResolveColors { get; init; }
+
 	/// <summary>Base font size (--fs-m). Allows px, rem, em, or percent values. Default: "1rem".</summary>
 	public string? FontSize { get; init; }
 

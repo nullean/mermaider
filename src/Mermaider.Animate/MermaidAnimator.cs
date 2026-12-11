@@ -57,9 +57,12 @@ public static class MermaidAnimator
 		var lines = SplitLines(source);
 		var start = ScoreParser.FindStart(lines);
 		var diagramSource = start < 0 ? source : string.Join("\n", lines.Take(start));
-		var svg = MermaidRenderer.RenderSvg(diagramSource, options?.Render);
+		// the overlay adds its own var() / color-mix(); colours are resolved once, over the finished SVG
+		var resolve = options?.Render?.ResolveColors == true;
+		var render = resolve ? options!.Render! with { ResolveColors = false } : options?.Render;
+		var svg = MermaidRenderer.RenderSvg(diagramSource, render);
 		if (start < 0)
-			return AnimatedDiagram.Static(svg);
+			return AnimatedDiagram.Static(svg, resolve);
 
 		var diagnostics = new List<AnimationDiagnostic>();
 		var score = ScoreParser.Parse(lines, start, diagnostics);
@@ -84,7 +87,7 @@ public static class MermaidAnimator
 				RoleColors.From(options?.Render),
 				diagnostics,
 				drawCaptions,
-				next => MermaidRenderer.RenderSvg(next, options?.Render)
+				next => MermaidRenderer.RenderSvg(next, render)
 			);
 			var timeline = compiler.Compile();
 			return new AnimatedDiagram(
@@ -92,7 +95,8 @@ public static class MermaidAnimator
 				timeline,
 				motion == MotionPreset.None ? PlaybackMode.Once : mode,
 				still: motion == MotionPreset.None,
-				scenario?.Name
+				scenario?.Name,
+				resolve
 			)
 			{
 				ScenarioRole = scenario?.Role,
@@ -145,6 +149,7 @@ public sealed record AnimationStep(string? Caption, TimeSpan Start, TimeSpan End
 /// <summary>A compiled animation: the animated SVG, its steps, and any frame of it as a static SVG.</summary>
 public sealed class AnimatedDiagram
 {
+	private readonly bool _resolve;
 	private readonly SvgScene? _scene;
 	private readonly CompiledTimeline? _timeline;
 #if NET9_0_OR_GREATER
@@ -154,8 +159,9 @@ public sealed class AnimatedDiagram
 #endif
 	private readonly Dictionary<XElement, string> _classes = [];
 
-	internal AnimatedDiagram(SvgScene scene, CompiledTimeline timeline, PlaybackMode mode, bool still, string? scenario = null)
+	internal AnimatedDiagram(SvgScene scene, CompiledTimeline timeline, PlaybackMode mode, bool still, string? scenario = null, bool resolve = false)
 	{
+		_resolve = resolve;
 		Scenario = scenario;
 		_scene = scene;
 		_timeline = timeline;
@@ -165,16 +171,16 @@ public sealed class AnimatedDiagram
 		Intro = TimeSpan.FromMilliseconds(timeline.Loops ? timeline.StoryStart : 0);
 		Steps = timeline.Steps.Select(s => new AnimationStep(s.Caption, TimeSpan.FromMilliseconds(s.Start), TimeSpan.FromMilliseconds(s.End))).ToList();
 		Describe(scene.Root, Steps, scenario);
-		Svg = still ? FrameAt(timeline.ScoreEnd) : Animated();
+		Svg = Resolved(still ? FrameAt(timeline.ScoreEnd) : Animated());
 	}
 
-	private AnimatedDiagram(string svg)
+	private AnimatedDiagram(string svg, bool resolve)
 	{
-		Svg = svg;
+		Svg = resolve ? Mermaider.Theming.SvgColorResolver.Resolve(svg) : svg;
 		Steps = [];
 	}
 
-	internal static AnimatedDiagram Static(string svg) => new(svg);
+	internal static AnimatedDiagram Static(string svg, bool resolve = false) => new(svg, resolve);
 
 	/// <summary>
 	/// The score's endings, each a complete animation, when it has scenarios; empty otherwise. This animation is the
@@ -302,7 +308,9 @@ public sealed class AnimatedDiagram
 		string.Join(",", entries.Select(e => e.Start.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
 
 	/// <summary>The animation at <paramref name="time"/> as a static SVG with no stylesheet animation: for posters, print and tests.</summary>
-	public string RenderFrame(TimeSpan time) => _timeline is null ? Svg : FrameAt(time.TotalMilliseconds);
+	public string RenderFrame(TimeSpan time) => _timeline is null ? Svg : Resolved(FrameAt(time.TotalMilliseconds));
+
+	private string Resolved(string svg) => _resolve ? Mermaider.Theming.SvgColorResolver.Resolve(svg) : svg;
 
 	private string Animated()
 	{
