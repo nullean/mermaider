@@ -195,7 +195,7 @@ internal static class FlowEdgeRouter
 		// does run i of `pts` (index into its points) lie on the same line as, and touch, a run of another edge?
 		var planOf = plans.ToDictionary(x => x.Edge.Index);
 
-		// (edges that share an end fan out of one trunk on purpose: their overlap is the trunk, not a clash)
+		// (edges that leave one box fan out of one trunk on purpose, with matched jogs: their overlap is the trunk, not a clash)
 		bool Clashes(int owner, List<LayoutPoint> pts, int i)
 		{
 			var mine = planOf[owner];
@@ -209,12 +209,7 @@ internal static class FlowEdgeRouter
 				if (other == owner)
 					continue;
 				var theirs = planOf[other];
-				if (
-					ReferenceEquals(theirs.S, mine.S) || ReferenceEquals(theirs.T, mine.T) || ReferenceEquals(theirs.S, mine.T) || ReferenceEquals(
-						theirs.T,
-						mine.S
-					)
-				)
+				if (ReferenceEquals(theirs.S, mine.S))
 					continue;
 				for (var j = 0; j + 1 < opts.Count; j++)
 				{

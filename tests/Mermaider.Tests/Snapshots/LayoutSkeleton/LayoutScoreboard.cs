@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Mermaider.Examples;
 using Mermaider.Layout;
 using Mermaider.Models;
@@ -28,13 +29,16 @@ namespace Mermaider.Tests.Snapshots.LayoutSkeleton;
 /// Without <c>SCOREBOARD_OUT</c> the test does nothing.
 /// </para>
 /// </summary>
-public class LayoutScoreboard
+public partial class LayoutScoreboard
 {
 	private static string Here([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
 
 	private static readonly string MjsDir = Path.Combine(Here(), "..", "Reference", "mermaidjs");
 	private static readonly string CorpusDir = Path.Combine(Here(), "Corpus");
 	private static readonly string SiteTemplate = Path.Combine(Here(), "Scoreboard", "index.html");
+
+	[GeneratedRegex(@"^\s*(flowchart|graph)\b", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+	private static partial Regex FlowchartHeader();
 
 	private sealed record Case(string Slug, string Kind, string Source);
 
@@ -55,6 +59,12 @@ public class LayoutScoreboard
 	{
 		foreach (var ex in DiagramExamples.All.Where(e => e.Category == DiagramCategory.Flowchart).OrderBy(e => e.Slug, StringComparer.Ordinal))
 			yield return new Case(ex.Slug, "gallery", ex.Source);
+
+		foreach (var ex in DiagramExamples
+			.All
+			.Where(e => e.Category == DiagramCategory.RealWorld && FlowchartHeader().IsMatch(e.Source))
+			.OrderBy(e => e.Slug, StringComparer.Ordinal))
+			yield return new Case(ex.Slug, "realworld", ex.Source);
 
 		foreach (var ex in DiagramExamples.All.Where(e => e.Category == DiagramCategory.State).OrderBy(e => e.Slug, StringComparer.Ordinal))
 			yield return new Case(ex.Slug, "state", ex.Source);
