@@ -170,6 +170,8 @@ internal static class FlowEdgeRouter
 		foreach (var p in plans.Where(p => p.Fixed is not null))
 			polylines[p.Edge.Index] = Straighten(polylines[p.Edge.Index], p, plans);
 		UniformJogs(plans, polylines);
+		SeparateLanes(plans, polylines, boxes, groups);
+		PreferLoops(plans, polylines, boxes, groups);
 
 		foreach (var p in plans)
 		{
@@ -179,6 +181,162 @@ internal static class FlowEdgeRouter
 		}
 
 		return results.Where(r => r is not null).Select(r => r!).ToList();
+	}
+
+	// An upward edge threads between the boxes (top of the source to bottom of the target). When that route is crowded (it crosses
+	// other edges, runs along them, or jogs round a box) and a loop round the outside is clearly cheaper by the router's own
+	// measure of length, bends, crossings and overlap, the loop replaces it.
+	private static void PreferLoops(List<Plan> plans, Dictionary<int, List<LayoutPoint>> polylines, IReadOnlyList<Box> boxes, IReadOnlyList<GroupBox> groups)
+	{
+		if (boxes.Count == 0)
+			return;
+		var mid = (boxes.Min(b => b.X) + boxes.Max(b => b.Right)) / 2;
+
+		// running along another edge reads as one line: a flat charge for the run, then more for every pixel of it
+		static double Shared(double length) => length > 6 ? 250 + (length * 3) : 0;
+
+		double Score(int owner, List<LayoutPoint> pts)
+		{
+			double cost = 0;
+			var bends = 0;
+			for (var i = 0; i + 1 < pts.Count; i++)
+			{
+				cost += Math.Abs(pts[i + 1].X - pts[i].X) + Math.Abs(pts[i + 1].Y - pts[i].Y);
+				if (i + 2 < pts.Count)
+					bends++;
+				var seg = new Seg(pts[i].X, pts[i].Y, pts[i + 1].X, pts[i + 1].Y);
+				foreach (var (other, opts) in polylines)
+				{
+					if (other == owner)
+						continue;
+					for (var j = 0; j + 1 < opts.Count; j++)
+					{
+						var o = new Seg(opts[j].X, opts[j].Y, opts[j + 1].X, opts[j + 1].Y);
+						if (seg.Horizontal == o.Horizontal)
+						{
+							// collinear and touching: counted by its length, so a run alongside another costs
+							if (seg.Horizontal && Math.Abs(seg.Y0 - o.Y0) < CrowdedGap)
+								cost += Shared(
+									Math.Min(Math.Max(seg.X0, seg.X1), Math.Max(o.X0, o.X1)) - Math.Max(Math.Min(seg.X0, seg.X1), Math.Min(o.X0, o.X1))
+								);
+							else if (!seg.Horizontal && Math.Abs(seg.X0 - o.X0) < CrowdedGap)
+								cost += Shared(
+									Math.Min(Math.Max(seg.Y0, seg.Y1), Math.Max(o.Y0, o.Y1)) - Math.Max(Math.Min(seg.Y0, seg.Y1), Math.Min(o.Y0, o.Y1))
+								);
+						}
+						else if (SegmentsCross(seg, o))
+						{
+							cost += CrossCost;
+						}
+					}
+				}
+			}
+
+			return cost + (bends * BendCost);
+		}
+
+		foreach (var p in plans.Where(p => p.Fixed is null && p.SSide == 3 && p.TSide == 1 && p.T.Cy < p.S.Cy - 1))
+		{
+			var side = (p.S.Cx + p.T.Cx) / 2 >= mid ? 0 : 2;
+			var sPort = PortOn(p.S, side, 0.5);
+			var tPort = PortOn(p.T, side, 0.5);
+			var edgeX = side == 2
+				? Math.Min(boxes.Min(b => b.X), groups.Count > 0 ? groups.Min(g => g.X) : double.MaxValue) - 24
+				: Math.Max(boxes.Max(b => b.Right), groups.Count > 0 ? groups.Max(g => g.X + g.W) : double.MinValue) + 24;
+			var loop = Simplify([sPort, new LayoutPoint(edgeX, sPort.Y), new LayoutPoint(edgeX, tPort.Y), tPort]);
+			var current = polylines[p.Edge.Index];
+			// the loop leaves through a side, which the threaded route never does: it has to be worth the longer way round
+			if (Score(p.Edge.Index, loop) < Score(p.Edge.Index, current))
+				polylines[p.Edge.Index] = loop;
+		}
+	}
+
+	// Two edges whose runs lie on the same line and touch read as one long line (an edge turning down where another carries on).
+	// The interior run of one of them moves sideways a few pixels, when the shifted route is still valid and clear of the others.
+	private const double LaneTouch = 8;
+
+	private static void SeparateLanes(List<Plan> plans, Dictionary<int, List<LayoutPoint>> polylines, IReadOnlyList<Box> boxes, IReadOnlyList<GroupBox> groups)
+	{
+		static bool Horizontal(LayoutPoint a, LayoutPoint b) => Math.Abs(a.Y - b.Y) < 0.5 && Math.Abs(a.X - b.X) >= 0.5;
+
+		static bool Vertical(LayoutPoint a, LayoutPoint b) => Math.Abs(a.X - b.X) < 0.5 && Math.Abs(a.Y - b.Y) >= 0.5;
+
+		// does run i of `pts` (index into its points) lie on the same line as, and touch, a run of another edge?
+		bool Clashes(int owner, List<LayoutPoint> pts, int i)
+		{
+			var a0 = pts[i];
+			var a1 = pts[i + 1];
+			var horizontal = Horizontal(a0, a1);
+			if (!horizontal && !Vertical(a0, a1))
+				return false;
+			foreach (var (other, opts) in polylines)
+			{
+				if (other == owner)
+					continue;
+				for (var j = 0; j + 1 < opts.Count; j++)
+				{
+					var b0 = opts[j];
+					var b1 = opts[j + 1];
+					if (horizontal)
+					{
+						if (!Horizontal(b0, b1) || Math.Abs(a0.Y - b0.Y) >= 0.5)
+							continue;
+						if (Math.Min(Math.Max(a0.X, a1.X), Math.Max(b0.X, b1.X)) - Math.Max(Math.Min(a0.X, a1.X), Math.Min(b0.X, b1.X)) > -LaneTouch)
+							return true;
+					}
+					else
+					{
+						if (!Vertical(b0, b1) || Math.Abs(a0.X - b0.X) >= 0.5)
+							continue;
+						if (Math.Min(Math.Max(a0.Y, a1.Y), Math.Max(b0.Y, b1.Y)) - Math.Max(Math.Min(a0.Y, a1.Y), Math.Min(b0.Y, b1.Y)) > -LaneTouch)
+							return true;
+					}
+				}
+			}
+
+			return false;
+		}
+
+		for (var round = 0; round < 3; round++)
+		{
+			var changed = false;
+			foreach (var p in plans.OrderBy(p => p.Edge.Index))
+			{
+				var pts = polylines[p.Edge.Index];
+				// only interior runs: the first and last run belong to a port
+				for (var i = 1; i + 2 < pts.Count; i++)
+				{
+					if (!Clashes(p.Edge.Index, pts, i))
+						continue;
+					var horizontal = Horizontal(pts[i], pts[i + 1]);
+					foreach (var d in new[] { 8d, -8d, 14d, -14d })
+					{
+						var moved = pts.ToList();
+						moved[i] = horizontal ? new LayoutPoint(pts[i].X, pts[i].Y + d) : new LayoutPoint(pts[i].X + d, pts[i].Y);
+						moved[i + 1] = horizontal ? new LayoutPoint(pts[i + 1].X, pts[i + 1].Y + d) : new LayoutPoint(pts[i + 1].X + d, pts[i + 1].Y);
+						// the neighbouring runs keep their direction and stay long enough to read as a turn
+						var before = horizontal ? pts[i].Y - pts[i - 1].Y : pts[i].X - pts[i - 1].X;
+						var after = horizontal ? moved[i].Y - pts[i - 1].Y : moved[i].X - pts[i - 1].X;
+						var beforeNext = horizontal ? pts[i + 2].Y - pts[i + 1].Y : pts[i + 2].X - pts[i + 1].X;
+						var afterNext = horizontal ? pts[i + 2].Y - moved[i + 1].Y : pts[i + 2].X - moved[i + 1].X;
+						if (
+							Math.Sign(before) != Math.Sign(after) || Math.Abs(after) < 10 || Math.Sign(beforeNext) != Math.Sign(afterNext) || Math.Abs(
+								afterNext
+							) < 10
+						)
+							continue;
+						if (ValidatePath(p, moved, boxes, groups) is null || Clashes(p.Edge.Index, moved, i))
+							continue;
+						polylines[p.Edge.Index] = pts = moved;
+						changed = true;
+						break;
+					}
+				}
+			}
+
+			if (!changed)
+				break;
+		}
 	}
 
 	// An edge written against a subgraph attaches to the subgraph's border rather than to the inner node it was mapped to.
