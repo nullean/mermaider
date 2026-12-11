@@ -755,6 +755,50 @@ internal static class FlowEdgeRouter
 				polylines[p.Edge.Index] = pts = moved;
 			}
 		}
+
+		// Two port runs that sit side by side closer than CrowdedGap read as one thick line. A port nudges a few pixels along its
+		// side to open the gap, when the box is a rectangle and the moved route stays valid and clear of every other run.
+		foreach (var p in plans.Where(p => p.Fixed is null).OrderBy(p => p.Edge.Index))
+		{
+			var pts = polylines[p.Edge.Index];
+			if (pts.Count < 4)
+				continue;
+			foreach (var atEnd in new[] { false, true })
+			{
+				var n = pts.Count;
+				var (tip, next, seg) = atEnd ? (n - 1, n - 2, n - 2) : (0, 1, 0);
+				var box = atEnd ? p.T : p.S;
+				if (box.Outline != PortOutline.Rectangle || !Clashes(p.Edge.Index, pts, seg))
+					continue;
+				var vertical = Math.Abs(pts[tip].X - pts[next].X) < 0.5;
+				foreach (var d in new[] { 4d, -4d, 8d, -8d })
+				{
+					var at = (vertical ? pts[tip].X : pts[tip].Y) + d;
+					var lo = (vertical ? box.X : box.Y) + 6;
+					var hi = (vertical ? box.Right : box.Bottom) - 6;
+					if (at < lo || at > hi)
+						continue;
+					var moved = pts.ToList();
+					moved[tip] = vertical ? new LayoutPoint(pts[tip].X + d, pts[tip].Y) : new LayoutPoint(pts[tip].X, pts[tip].Y + d);
+					moved[next] = vertical ? new LayoutPoint(pts[next].X + d, pts[next].Y) : new LayoutPoint(pts[next].X, pts[next].Y + d);
+					// the channel after the run keeps its direction and stays long enough to read
+					var far = atEnd ? n - 3 : 2;
+					var before = vertical ? pts[far].X - pts[next].X : pts[far].Y - pts[next].Y;
+					var after = vertical ? pts[far].X - moved[next].X : pts[far].Y - moved[next].Y;
+					if (Math.Sign(before) != Math.Sign(after) || Math.Abs(after) < 10)
+						continue;
+					if (ValidatePath(p, pts.ToList(), boxes, groups) is not null && ValidatePath(p, moved, boxes, groups) is null)
+						continue;
+					var clash = false;
+					for (var k = 0; k + 1 < moved.Count && !clash; k++)
+						clash = Clashes(p.Edge.Index, moved, k);
+					if (clash)
+						continue;
+					polylines[p.Edge.Index] = pts = moved;
+					break;
+				}
+			}
+		}
 	}
 
 	// An edge written against a subgraph attaches to the subgraph's border rather than to the inner node it was mapped to.
