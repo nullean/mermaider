@@ -513,6 +513,12 @@ internal static class FlowEdgeRouter
 	{
 		var groups = new Dictionary<(string, int), List<(Plan Plan, bool IsSource, double Key)>>();
 		var boxes = new Dictionary<string, Box>(StringComparer.Ordinal);
+		var sideLoad = new Dictionary<(string, int), int>();
+		foreach (var p in plans)
+		{
+			sideLoad[(p.S.Id, p.SSide)] = sideLoad.GetValueOrDefault((p.S.Id, p.SSide)) + 1;
+			sideLoad[(p.T.Id, p.TSide)] = sideLoad.GetValueOrDefault((p.T.Id, p.TSide)) + 1;
+		}
 
 		void Add(Box b, int side, Plan p, bool src, Box other)
 		{
@@ -522,7 +528,9 @@ internal static class FlowEdgeRouter
 			var (olo, ohi) = Usable(other, alongX);
 			var from = Math.Max(lo, olo);
 			var to = Math.Min(hi, ohi);
-			var key = from <= to ? (from + to) / 2 : alongX ? other.Cx : other.Cy;
+			// Boxes that do not face each other: a side with several edges spreads them towards where each one comes from, so
+			// they do not cross; a side with one edge attaches at its middle.
+			var key = from <= to ? (from + to) / 2 : sideLoad[(b.Id, side)] == 1 ? (alongX ? b.Cx : b.Cy) : alongX ? other.Cx : other.Cy;
 			// An arrow that arrives side-on, or loops back, attaches at the middle of its side; so does an arrow to a
 			// subgraph box (it points at the box as a whole, not at wherever the other end happens to be).
 			var facing = (p.SSide + 2) % 4 == p.TSide;
