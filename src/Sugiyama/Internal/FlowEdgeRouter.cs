@@ -584,7 +584,9 @@ internal static class FlowEdgeRouter
 				var crowd = pos.Length > 1 && sorted.All(i => i.IsSource == sorted[0].IsSource) && Bunched(pos, lo, hi);
 				if (!crowd)
 				{
-					Separate(pos, lo, hi, 14);
+					// a labelled edge's pill sits on its run: the ports next to it keep clear of the pill
+					var pill = sorted.Max(i => i.Plan.Edge.LabelW);
+					Separate(pos, lo, hi, pill > 0 ? Math.Clamp((pill / 2) + 8, 14, Math.Max(14, (hi - lo) / Math.Max(1, pos.Length))) : 14);
 				}
 				else
 				{
