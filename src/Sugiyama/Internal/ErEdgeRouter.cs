@@ -550,7 +550,7 @@ internal static class ErEdgeRouter
 	/// </summary>
 	private static void SlotHorizontalRuns(GraphBuffer g, List<EdgeRouter.RoutedEdge> routes)
 	{
-		const double slotStep = 7;
+		const double slotStep = 12;
 		const double clusterDy = 12;
 
 		var layerTop = new double[g.LayerCount];
@@ -711,6 +711,12 @@ internal static class ErEdgeRouter
 			{
 				lo = layerBottom[gap] + 4;
 				hi = layerTop[gap + 1] - 4;
+				// the lanes keep a straight 20px off both entities when the gap has room for all of them at the calm step
+				if (hi - lo - 32 >= slotStep * (n - 1))
+				{
+					lo += 16;
+					hi -= 16;
+				}
 			}
 
 			var baseY = members.Average(m => m.Y);
