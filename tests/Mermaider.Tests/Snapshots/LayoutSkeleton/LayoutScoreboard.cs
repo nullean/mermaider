@@ -57,7 +57,8 @@ public partial class LayoutScoreboard
 		int PortMiss = 0,
 		int Overlaps = 0,
 		int ShortEnds = 0,
-		int EarlyCross = 0
+		int EarlyCross = 0,
+		int Crossings = 0
 	);
 
 	private static IEnumerable<Case> Corpus()
@@ -275,7 +276,8 @@ public partial class LayoutScoreboard
 						ports.Misses,
 						routeQuality.Overlaps,
 						routeQuality.ShortEnds,
-						routeQuality.EarlyCrossings
+						routeQuality.EarlyCrossings,
+						routeQuality.Crossings
 					)
 				);
 			}

@@ -15,7 +15,7 @@ internal static class RouteMetric
 	internal const double MinEnd = 20;
 	internal const double Near = 80;
 
-	internal sealed record Result(int Overlaps, int ShortEnds, int EarlyCrossings);
+	internal sealed record Result(int Overlaps, int ShortEnds, int EarlyCrossings, int Crossings = 0);
 
 	private readonly record struct Seg(double X0, double Y0, double X1, double Y1)
 	{
@@ -60,7 +60,7 @@ internal static class RouteMetric
 	private static Result Run(PositionedGraph g, List<string>? report)
 	{
 		var segs = g.Edges.Select(Segments).ToList();
-		int overlaps = 0, shortEnds = 0, early = 0;
+		int overlaps = 0, shortEnds = 0, early = 0, crossings = 0;
 
 		for (var i = 0; i < g.Edges.Count; i++)
 		{
@@ -90,6 +90,12 @@ internal static class RouteMetric
 					report?.Add($"overlap: {Name(g, i)} runs on top of {Name(g, j)}");
 				}
 
+				if (Crosses(segs[i], segs[j]))
+				{
+					crossings++;
+					report?.Add($"crossing: {Name(g, i)} crosses {Name(g, j)}");
+				}
+
 				var sharedSource = g.Edges[i].Source == g.Edges[j].Source;
 				var sharedTarget = g.Edges[i].Target == g.Edges[j].Target;
 				if ((sharedSource || sharedTarget) && CrossesNear(segs[i], segs[j], sharedSource))
@@ -100,7 +106,7 @@ internal static class RouteMetric
 			}
 		}
 
-		return new Result(overlaps, shortEnds, early);
+		return new Result(overlaps, shortEnds, early, crossings);
 	}
 
 	private static string Name(PositionedGraph g, int i) => $"{g.Edges[i].Source}->{g.Edges[i].Target}";
@@ -121,6 +127,21 @@ internal static class RouteMetric
 					if (Math.Min(Math.Max(p.Y0, p.Y1), Math.Max(q.Y0, q.Y1)) - Math.Max(Math.Min(p.Y0, p.Y1), Math.Min(q.Y0, q.Y1)) > 6)
 						return true;
 				}
+			}
+		}
+
+		return false;
+	}
+
+	// do the two lines cross anywhere
+	private static bool Crosses(List<Seg> a, List<Seg> b)
+	{
+		foreach (var p in a)
+		{
+			foreach (var q in b)
+			{
+				if (p.Horizontal != q.Horizontal && Crosses(p, q, out _))
+					return true;
 			}
 		}
 

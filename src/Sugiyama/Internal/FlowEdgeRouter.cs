@@ -382,6 +382,29 @@ internal static class FlowEdgeRouter
 
 		var planOf = plans.ToDictionary(x => x.Edge.Index);
 
+		// how many runs of other edges this route crosses
+		int CrossCount(int owner, List<LayoutPoint> route)
+		{
+			var count = 0;
+			for (var i = 0; i + 1 < route.Count; i++)
+			{
+				var seg = new Seg(route[i].X, route[i].Y, route[i + 1].X, route[i + 1].Y);
+				foreach (var (other, opts) in polylines)
+				{
+					if (other == owner)
+						continue;
+					for (var j = 0; j + 1 < opts.Count; j++)
+					{
+						if (SegmentsCross(seg, new Seg(opts[j].X, opts[j].Y, opts[j + 1].X, opts[j + 1].Y)))
+							count++;
+					}
+				}
+			}
+
+			return count;
+		}
+
+
 		// does run i of `pts` overlap a nearly collinear run of another edge? Edges that leave one box fan out of one trunk on
 		// purpose (with matched jogs), and edges that arrive at one box may share the stub next to it.
 		bool Clashes(int owner, List<LayoutPoint> pts, int i)
@@ -516,7 +539,7 @@ internal static class FlowEdgeRouter
 							clash = Clashes(p.Edge.Index, moved, k);
 					}
 
-					if (clash)
+					if (clash || CrossCount(p.Edge.Index, moved) > CrossCount(p.Edge.Index, pts))
 						continue;
 					polylines[p.Edge.Index] = pts = moved;
 					break;
@@ -570,7 +593,7 @@ internal static class FlowEdgeRouter
 				var clash = false;
 				for (var k = 0; k + 1 < moved.Count && !clash; k++)
 					clash = Clashes(p.Edge.Index, moved, k);
-				if (clash)
+				if (clash || CrossCount(p.Edge.Index, moved) > CrossCount(p.Edge.Index, pts))
 					continue;
 				polylines[p.Edge.Index] = pts = moved;
 			}
@@ -612,7 +635,7 @@ internal static class FlowEdgeRouter
 					var clash = false;
 					for (var k = 0; k + 1 < moved.Count && !clash; k++)
 						clash = Clashes(p.Edge.Index, moved, k);
-					if (clash)
+					if (clash || CrossCount(p.Edge.Index, moved) > CrossCount(p.Edge.Index, pts))
 						continue;
 					polylines[p.Edge.Index] = pts = moved;
 					break;
@@ -661,7 +684,8 @@ internal static class FlowEdgeRouter
 				var clash = false;
 				for (var k = 0; k + 1 < forward.Count && !clash; k++)
 					clash = Clashes(p.Edge.Index, forward, k);
-				if (clash)
+				// a shorter way in is not worth a line that crosses more of the others
+				if (clash || CrossCount(p.Edge.Index, forward) > CrossCount(p.Edge.Index, original))
 					continue;
 				polylines[p.Edge.Index] = forward;
 				if (atTarget)
@@ -705,7 +729,7 @@ internal static class FlowEdgeRouter
 				var clash = false;
 				for (var k = 0; k + 1 < moved.Count && !clash; k++)
 					clash = Clashes(p.Edge.Index, moved, k);
-				if (!clash)
+				if (!clash && CrossCount(p.Edge.Index, moved) <= CrossCount(p.Edge.Index, pts))
 					polylines[p.Edge.Index] = moved;
 			}
 		}
