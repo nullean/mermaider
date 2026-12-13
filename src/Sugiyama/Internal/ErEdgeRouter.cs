@@ -357,7 +357,7 @@ internal static class ErEdgeRouter
 			return false;
 		}
 
-		for (var pass = 0; pass < 2; pass++)
+		for (var pass = 0; pass < 4; pass++)
 		{
 			var changed = false;
 			for (var ri = 0; ri < routes.Count; ri++)
@@ -380,7 +380,8 @@ internal static class ErEdgeRouter
 				{
 					if (Math.Abs(pts[i].X - pts[i + 1].X) > 0.01 || Math.Abs(pts[i].Y - pts[i + 1].Y) < 1)
 						continue;
-					foreach (var xt in new[] { pts[^1].X, pts[0].X })
+					// onto an end's column, or onto the run before or after: the last two flatten a zigzag in the middle of a long line
+					foreach (var xt in new[] { pts[^1].X, pts[0].X, pts[i - 1].X, pts[i + 2].X })
 					{
 						if (Math.Abs(xt - pts[i].X) < 0.5)
 							continue;
@@ -403,6 +404,9 @@ internal static class ErEdgeRouter
 						) + 1;
 						if (labelMoves && !LabelClear(ri, new LayoutPoint(xt, label!.Value.Y)))
 							continue;
+						// a label that stays put must still sit on its line
+						if (!labelMoves && label is { } stays && !OnPath(moved, stays))
+							continue;
 						r.ReplacePoints(moved);
 						if (label is { } keep)
 							r.SetLabelPosition(labelMoves ? new LayoutPoint(xt, keep.Y) : keep);
@@ -414,6 +418,20 @@ internal static class ErEdgeRouter
 
 			if (!changed)
 				break;
+		}
+
+		static bool OnPath(List<LayoutPoint> pts, LayoutPoint at)
+		{
+			for (var k = 0; k + 1 < pts.Count; k++)
+			{
+				if (
+					at.X >= Math.Min(pts[k].X, pts[k + 1].X) - 1 && at.X <= Math.Max(pts[k].X, pts[k + 1].X) + 1 && at.Y >= Math.Min(pts[k].Y, pts[k + 1].Y) -
+						1 && at.Y <= Math.Max(pts[k].Y, pts[k + 1].Y) + 1
+				)
+					return true;
+			}
+
+			return false;
 		}
 
 		int Crossings(int idx, List<LayoutPoint> pts)
