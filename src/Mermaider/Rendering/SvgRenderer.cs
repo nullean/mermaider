@@ -58,10 +58,11 @@ internal static class SvgRenderer
 		foreach (var group in graph.Groups)
 			AppendGroupBody(sb, ds, group, palette, 0);
 
+		var uprights = Uprights(graph.Edges);
 		foreach (var edge in graph.Edges)
 		{
 			if (edge.Style != EdgeStyle.Invisible)
-				AppendEdge(sb, ds, edge, context.EdgeRadius);
+				AppendEdge(sb, ds, edge, context.EdgeRadius, uprights);
 		}
 
 		foreach (var group in graph.Groups)
@@ -165,7 +166,7 @@ internal static class SvgRenderer
 	// Edge rendering
 	// ========================================================================
 
-	private static void AppendEdge(StringBuilder sb, DesignSystem ds, PositionedEdge edge, double cornerRadius)
+	private static void AppendEdge(StringBuilder sb, DesignSystem ds, PositionedEdge edge, double cornerRadius, List<Upright> uprights)
 	{
 		if (edge.Points.Count < 2)
 			return;
@@ -198,7 +199,7 @@ internal static class SvgRenderer
 
 		_ = sb.Append(" d=\"");
 		if (IsOrthogonal(edge.Points))
-			BuildOrthogonalPath(sb, edge.Points, cornerRadius);
+			BuildOrthogonalPath(sb, edge.Points, cornerRadius, uprights);
 		else
 			BuildRoundedPath(sb, edge.Points, cornerRadius);
 		_ = sb
@@ -228,12 +229,13 @@ internal static class SvgRenderer
 	}
 
 	/// <summary>Axis-aligned polyline with uniformly rounded corners; no bezier S-curves, so every edge shares one visual style.</summary>
-	internal static void BuildOrthogonalPath(StringBuilder sb, IReadOnlyList<Point> points, double radius)
+	internal static void BuildOrthogonalPath(StringBuilder sb, IReadOnlyList<Point> points, double radius, List<Upright>? uprights = null)
 	{
 		if (points.Count < 2)
 			return;
 		var p0 = points[0];
 		_ = sb.Append('M').Append(p0.X).Append(',').Append(p0.Y);
+		var from = p0;
 		for (var i = 1; i < points.Count - 1; i++)
 		{
 			var prev = points[i - 1];
@@ -248,6 +250,8 @@ internal static class SvgRenderer
 			var inLen = Math.Abs(cur.X - prev.X) + Math.Abs(cur.Y - prev.Y);
 			var outLen = Math.Abs(next.X - cur.X) + Math.Abs(next.Y - cur.Y);
 			var r = Math.Min(radius, Math.Min(inLen, outLen) / 2);
+			AppendHops(sb, from, new Point(cur.X - (inDx * Math.Max(0, r)), cur.Y - (inDy * Math.Max(0, r))), uprights);
+			from = new Point(cur.X + (outDx * Math.Max(0, r)), cur.Y + (outDy * Math.Max(0, r)));
 			if (r < 0.5)
 			{
 				_ = sb.Append(" L").Append(cur.X).Append(',').Append(cur.Y);
@@ -268,7 +272,66 @@ internal static class SvgRenderer
 				.Append(cur.Y + (outDy * r));
 		}
 		var last = points[^1];
+		AppendHops(sb, from, last, uprights);
 		_ = sb.Append(" L").Append(last.X).Append(',').Append(last.Y);
+	}
+
+	/// <summary>A vertical run of some edge, which a horizontal run passing through it hops over.</summary>
+	internal readonly record struct Upright(double X, double Top, double Bottom);
+
+	private const double HopRadius = 5;
+
+	private static List<Upright> Uprights(IReadOnlyList<PositionedEdge> edges)
+	{
+		var list = new List<Upright>();
+		foreach (var edge in edges)
+		{
+			if (edge.Style == EdgeStyle.Invisible)
+				continue;
+			for (var i = 1; i < edge.Points.Count; i++)
+			{
+				var (a, b) = (edge.Points[i - 1], edge.Points[i]);
+				if (Math.Abs(a.X - b.X) < 0.5 && Math.Abs(a.Y - b.Y) > 0.5)
+					list.Add(new Upright(a.X, Math.Min(a.Y, b.Y), Math.Max(a.Y, b.Y)));
+			}
+		}
+
+		return list;
+	}
+
+	// The little bridge mermaid.js draws where one line passes over another, so a crossing does not read as a junction. Only a
+	// horizontal run hops, and only where there is room between its corners (or its ends) for the whole arc.
+	private static void AppendHops(StringBuilder sb, Point from, Point to, List<Upright>? uprights)
+	{
+		if (uprights is null || Math.Abs(from.Y - to.Y) > 0.5 || Math.Abs(to.X - from.X) < (HopRadius * 2) + 4)
+			return;
+
+		var y = from.Y;
+		var lo = Math.Min(from.X, to.X) + HopRadius + 2;
+		var hi = Math.Max(from.X, to.X) - HopRadius - 2;
+		var heading = Math.Sign(to.X - from.X);
+		var done = double.NaN;
+		var crossed = uprights.Where(u => u.X > lo && u.X < hi && y > u.Top + 0.5 && y < u.Bottom - 0.5).Select(u => u.X).OrderBy(x => x * heading);
+		foreach (var x in crossed)
+		{
+			// lines bunched closer than a hop share one
+			if (Math.Abs(x - done) < HopRadius * 2)
+				continue;
+			done = x;
+			_ = sb
+				.Append(" L")
+				.Append(x - (heading * HopRadius))
+				.Append(',')
+				.Append(y)
+				.Append(" A")
+				.Append(HopRadius)
+				.Append(',')
+				.Append(HopRadius)
+				.Append(heading > 0 ? " 0 0 1 " : " 0 0 0 ")
+				.Append(x + (heading * HopRadius))
+				.Append(',')
+				.Append(y);
+		}
 	}
 
 	internal static void BuildRoundedPath(StringBuilder sb, IReadOnlyList<Point> points, double radius)

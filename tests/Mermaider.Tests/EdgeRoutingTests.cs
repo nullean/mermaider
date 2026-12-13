@@ -183,6 +183,95 @@ public class EdgeRoutingTests
 		turns.Should().BeLessThanOrEqualTo(16);
 	}
 
+	// A label sits mid-way along its line, between the boxes it connects: a neighbouring line steps aside to make room.
+	[Test]
+	public void A_label_is_not_pushed_into_a_corner_by_a_neighbouring_line()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    subgraph prod[Producers]
+			        p1[P1]
+			        p2[P2]
+			        p3[P3]
+			    end
+			    subgraph cons[Consumers]
+			        c1[C1]
+			        c2[C2]
+			    end
+			    p1 --> c1
+			    p2 --> c1
+			    p3 --> c2
+			    c1 -->|ack| p1
+			    c2 -->|ack| p3
+			"""
+		);
+
+		var top = g.Groups.Single(x => x.Id == "prod");
+		var bottom = g.Groups.Single(x => x.Id == "cons");
+		foreach (var edge in g.Edges.Where(e => e.Label is not null))
+			edge.LabelPosition!.Value.Y.Should().BeInRange(top.Y + top.Height, bottom.Y);
+	}
+
+	// Where one line passes over another it hops, so the crossing does not read as a junction.
+	[Test]
+	public void A_line_hops_over_the_line_it_crosses()
+	{
+		var crossing = MermaidRenderer.RenderSvg(
+			"""
+			flowchart LR
+			    subgraph Reference["Reference data (config/)"]
+			        Catalog["Products, versioning systems"]
+			    end
+			    subgraph Sources["Sources"]
+			        Repo["Repositories (Git)"]
+			    end
+			    subgraph Authoring["Authoring (in each repository)"]
+			        DocSet["Documentation sets"]
+			        OpenApi["OpenAPI specs"]
+			        Changelog["Changelog entries"]
+			    end
+			    subgraph Build["Build"]
+			        Isolated["Isolated build"]
+			        Assembler["Assembler build"]
+			        Codex["Codex build"]
+			    end
+			    subgraph Outputs["Outputs"]
+			        Site["HTML sites"]
+			        Links["Link graph"]
+			        SpecIndex["OpenAPI repository"]
+			        Search["Search indices"]
+			        Notes["Release note bundles"]
+			    end
+			    Catalog --> DocSet
+			    Repo --> DocSet
+			    Repo --> OpenApi
+			    Repo --> Changelog
+			    OpenApi -->|"published per version"| SpecIndex
+			    OpenApi -.->|"api: local spec"| DocSet
+			    DocSet -.->|"api: spec + repository"| SpecIndex
+			    SpecIndex --> Isolated
+			    SpecIndex --> Assembler
+			    DocSet --> Isolated
+			    DocSet --> Assembler
+			    DocSet --> Codex
+			    Isolated --> Links
+			    Links --> Assembler
+			    Links --> Codex
+			    Assembler --> Site
+			    Codex --> Site
+			    Isolated --> Site
+			    Assembler --> Search
+			    Changelog --> Notes
+			    Notes --> Site
+			"""
+		);
+		var plain = MermaidRenderer.RenderSvg("flowchart TD\n  A --> B");
+
+		crossing.Should().Contain(" A5,5 0 0 ");
+		plain.Should().NotContain(" A5,5 0 0 ");
+	}
+
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
 	[Test]
 	public void Edges_arriving_on_one_side_do_not_share_a_port()

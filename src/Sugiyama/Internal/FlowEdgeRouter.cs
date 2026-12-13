@@ -740,6 +740,7 @@ internal static class FlowEdgeRouter
 		CentreStraight();
 		Untangle();
 		SlideRuns();
+		RoomForLabels();
 		FlattenEnds();
 
 		// Ports on one side of a box are handed out before the lines are routed, so two lines can end up in the wrong order and
@@ -891,6 +892,106 @@ internal static class FlowEdgeRouter
 				return false;
 			var atEnd = k == 0 || k == now.Count - 2;
 			return Math.Abs(dx) + Math.Abs(dy) >= (atEnd ? MinEnd : TinyJog);
+		}
+
+		// A label wants the middle of its line's longest run. When a neighbour runs too close for that, the run moves away by as much
+		// as the label needs, so the label does not end up on a corner or against a box.
+		void RoomForLabels()
+		{
+			foreach (var p in plans.Where(p => p.Fixed is null && p.Edge.LabelW > 0).OrderBy(p => p.Edge.Index))
+			{
+				var index = p.Edge.Index;
+				var pts = polylines[index];
+				var k = -1;
+				var longest = 0.0;
+				for (var i = 1; i + 2 < pts.Count; i++)
+				{
+					var length = Math.Abs(pts[i + 1].X - pts[i].X) + Math.Abs(pts[i + 1].Y - pts[i].Y);
+					if (length > longest)
+						(k, longest) = (i, length);
+				}
+
+				if (k < 0)
+					continue;
+				var upright = Vertical(pts[k], pts[k + 1]);
+				var half = ((upright ? p.Edge.LabelW : p.Edge.LabelH) / 2) + 4;
+				if (longest < (upright ? p.Edge.LabelH : p.Edge.LabelW) + 8 || LineUnderLabel(index, pts, k, p.Edge.LabelW, p.Edge.LabelH) is not { } other)
+					continue;
+				// beside the neighbour, a little further when that runs along a group border, or in line with the run's port (no jog left)
+				var (before, after) = upright ? (pts[k - 1].X, pts[k + 2].X) : (pts[k - 1].Y, pts[k + 2].Y);
+				foreach (var at in new[] { other + half, other - half, other + half + 5, other - half - 5, other + half + 9, other - half - 9, after, before })
+				{
+					var moved = pts.ToList();
+					moved[k] = upright ? new LayoutPoint(at, pts[k].Y) : new LayoutPoint(pts[k].X, at);
+					moved[k + 1] = upright ? new LayoutPoint(at, pts[k + 1].Y) : new LayoutPoint(pts[k + 1].X, at);
+					if (
+						!(Gone(moved, k - 1) || KeepsShape(pts, moved, k - 1)) || !(Gone(moved, k + 1) || KeepsShape(pts, moved, k + 1)) ||
+						LineUnderLabel(index, moved, k, p.Edge.LabelW, p.Edge.LabelH) is not null || CrossCount(index, moved) > CrossCount(index, pts)
+					)
+						continue;
+					// a jog that vanished leaves a doubled point behind
+					moved = moved.Where((q, i) => i == 0 || Math.Abs(q.X - moved[i - 1].X) + Math.Abs(q.Y - moved[i - 1].Y) >= 0.5).ToList();
+					if (!Sound(p, pts, moved))
+						continue;
+					polylines[index] = moved;
+					break;
+				}
+
+				if (LineUnderLabel(index, polylines[index], k, p.Edge.LabelW, p.Edge.LabelH) is { } still)
+					PushNeighbour(index, upright ? pts[k].X : pts[k].Y, still, half, upright);
+			}
+		}
+
+		// The labelled run has nowhere to go: the unlabelled line beside it steps back instead.
+		void PushNeighbour(int owner, double run, double neighbour, double half, bool upright)
+		{
+			var to = run + (Math.Sign(neighbour - run) * (half + 2));
+			foreach (var p in plans.Where(p => p.Fixed is null && p.Edge.LabelW <= 0 && p.Edge.Index != owner).OrderBy(p => p.Edge.Index))
+			{
+				var pts = polylines[p.Edge.Index];
+				for (var k = 1; k + 2 < pts.Count; k++)
+				{
+					var (a, b) = (pts[k], pts[k + 1]);
+					if (Vertical(a, b) != upright || Math.Abs((upright ? a.X : a.Y) - neighbour) >= 0.5)
+						continue;
+					var moved = pts.ToList();
+					moved[k] = upright ? new LayoutPoint(to, a.Y) : new LayoutPoint(a.X, to);
+					moved[k + 1] = upright ? new LayoutPoint(to, b.Y) : new LayoutPoint(b.X, to);
+					if (
+						KeepsShape(pts, moved, k - 1) && KeepsShape(pts, moved, k + 1) && CrossCount(p.Edge.Index, moved) <= CrossCount(
+							p.Edge.Index,
+							pts
+						) && Sound(p, pts, moved)
+					)
+						polylines[p.Edge.Index] = moved;
+					return;
+				}
+			}
+		}
+
+		static bool Gone(List<LayoutPoint> pts, int k) => Math.Abs(pts[k + 1].X - pts[k].X) + Math.Abs(pts[k + 1].Y - pts[k].Y) < 0.5;
+
+		// where the other line lies that a label at the middle of run k would cover: its x for an upright run, its y for a level one
+		double? LineUnderLabel(int owner, List<LayoutPoint> route, int k, double width, double height)
+		{
+			var upright = Vertical(route[k], route[k + 1]);
+			var (cx, cy) = ((route[k].X + route[k + 1].X) / 2, (route[k].Y + route[k + 1].Y) / 2);
+			var (hw, hh) = ((width / 2) + 2, (height / 2) + 2);
+			foreach (var (other, opts) in polylines)
+			{
+				if (other == owner)
+					continue;
+				for (var j = 0; j + 1 < opts.Count; j++)
+				{
+					var (a, b) = (opts[j], opts[j + 1]);
+					if (Vertical(a, b) != upright)
+						continue;
+					if (Math.Max(a.X, b.X) > cx - hw && Math.Min(a.X, b.X) < cx + hw && Math.Max(a.Y, b.Y) > cy - hh && Math.Min(a.Y, b.Y) < cy + hh)
+						return upright ? a.X : a.Y;
+				}
+			}
+
+			return null;
 		}
 
 		// A jog next to a box that only brings the line to its slot is not worth two turns: the port moves to the run instead, as long
@@ -1295,9 +1396,10 @@ internal static class FlowEdgeRouter
 	}
 
 	// a port moved off its slot still reads as arriving at the box, not at its corner
-	private static bool Within(double at, double lo, double hi)
+	// (a kink too small to read as a turn is removed even when that brings the port close to the corner)
+	private static bool Within(double at, double lo, double hi, double jog = double.MaxValue)
 	{
-		var inset = Math.Max(8, (hi - lo) * 0.15);
+		var inset = jog < TinyJog ? 8 : Math.Max(8, (hi - lo) * 0.15);
 		return at >= lo + inset && at <= hi - inset;
 	}
 
@@ -1320,18 +1422,18 @@ internal static class FlowEdgeRouter
 		if (vertical)
 		{
 			var x = pts[0].X;
-			if (Within(x, p.T.X, p.T.Right) && !PortTaken(plans, p, p.T, p.TSide, x, pts[3].Y) && !UnderTitle(p.T, p.TSide, x, p.S, groups))
+			if (Within(x, p.T.X, p.T.Right, jog) && !PortTaken(plans, p, p.T, p.TSide, x, pts[3].Y) && !UnderTitle(p.T, p.TSide, x, p.S, groups))
 				return [pts[0], new LayoutPoint(x, pts[1].Y), new LayoutPoint(x, pts[2].Y), new LayoutPoint(x, pts[3].Y)];
 			x = pts[3].X;
 			if (
-				p.Fixed is null && p.S.Outline == PortOutline.Rectangle && Within(x, p.S.X, p.S.Right) && !PortTaken(plans, p, p.S, p.SSide, x, pts[0].Y) &&
-				!UnderTitle(p.S, p.SSide, x, p.T, groups)
+				p.Fixed is null && p.S.Outline == PortOutline.Rectangle && Within(x, p.S.X, p.S.Right, jog) &&
+				!PortTaken(plans, p, p.S, p.SSide, x, pts[0].Y) && !UnderTitle(p.S, p.SSide, x, p.T, groups)
 			)
 				return [new LayoutPoint(x, pts[0].Y), new LayoutPoint(x, pts[1].Y), new LayoutPoint(x, pts[2].Y), pts[3]];
 			// neither port can move the whole way without crowding its neighbour: each gives half
 			var mx = (pts[0].X + pts[3].X) / 2;
 			if (
-				p.Fixed is null && p.S.Outline == PortOutline.Rectangle && Within(mx, p.S.X, p.S.Right) && Within(mx, p.T.X, p.T.Right) &&
+				p.Fixed is null && p.S.Outline == PortOutline.Rectangle && Within(mx, p.S.X, p.S.Right, jog) && Within(mx, p.T.X, p.T.Right, jog) &&
 				!PortTaken(plans, p, p.S, p.SSide, mx, pts[0].Y) && !PortTaken(plans, p, p.T, p.TSide, mx, pts[3].Y) &&
 				!UnderTitle(p.S, p.SSide, mx, p.T, groups) && !UnderTitle(p.T, p.TSide, mx, p.S, groups)
 			)
@@ -1340,10 +1442,10 @@ internal static class FlowEdgeRouter
 		}
 
 		var y = pts[0].Y;
-		if (Within(y, p.T.Y, p.T.Bottom) && !PortTaken(plans, p, p.T, p.TSide, pts[3].X, y))
+		if (Within(y, p.T.Y, p.T.Bottom, jog) && !PortTaken(plans, p, p.T, p.TSide, pts[3].X, y))
 			return [pts[0], new LayoutPoint(pts[1].X, y), new LayoutPoint(pts[2].X, y), new LayoutPoint(pts[3].X, y)];
 		y = pts[3].Y;
-		if (p.Fixed is null && p.S.Outline == PortOutline.Rectangle && Within(y, p.S.Y, p.S.Bottom) && !PortTaken(plans, p, p.S, p.SSide, pts[0].X, y))
+		if (p.Fixed is null && p.S.Outline == PortOutline.Rectangle && Within(y, p.S.Y, p.S.Bottom, jog) && !PortTaken(plans, p, p.S, p.SSide, pts[0].X, y))
 			return [new LayoutPoint(pts[0].X, y), new LayoutPoint(pts[1].X, y), new LayoutPoint(pts[2].X, y), pts[3]];
 		var my = (pts[0].Y + pts[3].Y) / 2;
 		if (
