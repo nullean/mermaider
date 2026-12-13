@@ -705,6 +705,59 @@ internal static class FlowEdgeRouter
 			}
 		}
 
+		// A line that goes out of the bottom, round, and into the top of a box below takes four turns. Side to side takes two, when
+		// both sides are free.
+		foreach (var p in plans.Where(p => p.Fixed is null && p.Edge.LabelW <= 0).OrderBy(p => p.Edge.Index))
+		{
+			var original = polylines[p.Edge.Index];
+			if (
+				original.Count < 6 || p.SSide != 1 || p.TSide != 3 || p.S.Outline != PortOutline.Rectangle || p.T.Outline != PortOutline.Rectangle || p
+					.S
+					.Id
+					.StartsWith('\u0002') || p.T.Id.StartsWith('\u0002')
+			)
+				continue;
+			foreach (var side in new[] { 0, 2 })
+			{
+				if (
+					plans.Any(
+						q => !ReferenceEquals(q, p) && new[] { (q.S.Id, q.SSide), (q.T.Id, q.TSide) }.Any(e => e == (p.S.Id, side) || e == (p.T.Id, side))
+					)
+				)
+					continue;
+				var (from, to) = side == 0 ? (p.S.Right, p.T.Right) : (p.S.X, p.T.X);
+				var x = side == 0
+					? Math.Max(original.Max(q => q.X), Math.Max(from, to) + MinEnd)
+					: Math.Min(original.Min(q => q.X), Math.Min(from, to) - MinEnd);
+				List<LayoutPoint> moved = [new(from, p.S.Cy), new(x, p.S.Cy), new(x, p.T.Cy), new(to, p.T.Cy)];
+				if (
+					ValidatePath(p, moved.ToList(), boxes, groups) is null || RunsUnderTitle(moved) || CrossCount(p.Edge.Index, moved) > CrossCount(
+						p.Edge.Index,
+						original
+					)
+				)
+					continue;
+				var clash = false;
+				for (var k = 0; k + 1 < moved.Count && !clash; k++)
+					clash = Clashes(p.Edge.Index, moved, k);
+				if (clash)
+					continue;
+				polylines[p.Edge.Index] = moved;
+				(p.SSide, p.TSide) = (side, side);
+				break;
+			}
+		}
+
+		bool RunsUnderTitle(List<LayoutPoint> pts) =>
+			Enumerable.Range(0, pts.Count - 1).Any(
+				i => groups.Any(
+					g => g.LabelW > 0 && Math.Max(pts[i].X, pts[i + 1].X) > g.TitleX + 2 && Math.Min(pts[i].X, pts[i + 1].X) < g.TitleX + g.LabelW && Math.Max(
+						pts[i].Y,
+						pts[i + 1].Y
+					) > g.Y + 2 && Math.Min(pts[i].Y, pts[i + 1].Y) < g.Y + 28
+				)
+			);
+
 		// A side that is left with one port (another one went to a side entry) has it back at the middle, when the line has a
 		// channel to absorb the move: a straight line stays as it is.
 		foreach (var p in plans.Where(p => p.Fixed is null).OrderBy(p => p.Edge.Index))

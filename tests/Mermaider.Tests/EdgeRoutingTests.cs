@@ -340,6 +340,27 @@ public class EdgeRoutingTests
 		}
 	}
 
+	// Past a box in the way, side to side is two turns; out of the bottom and into the top is four.
+	[Test]
+	public void A_line_that_skips_a_box_goes_side_to_side()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    B
+			    subgraph foo[Foo SubGraph]
+			        C
+			        D
+			    end
+			    B --> C
+			    C --> D
+			    B --> D
+			"""
+		);
+
+		g.Edges.Single(e => e.Source == "B" && e.Target == "D").Points.Should().HaveCount(4);
+	}
+
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
 	[Test]
 	public void Edges_arriving_on_one_side_do_not_share_a_port()
