@@ -146,10 +146,7 @@ internal static class SvgRenderer
 		IReadOnlyList<PositionedEdge> edges
 	)
 	{
-		// The title moves to the right end of the header when a line runs through its usual place and that end is clear.
-		var span = Sugiyama.Internal.FlowEdgeRouter.TitleWidth(group.Label, group.Width);
-		var atEnd = group.X + group.Width - span;
-		var x = atEnd > group.X && RunsThrough(edges, group.X, group.Y, span) && !RunsThrough(edges, atEnd, group.Y, span) ? atEnd : group.X;
+		var x = TitleLeft(group, edges);
 		var family = GroupFamily(ds, group, palette);
 		if (InlineStyleValue(group.InlineStyle, "stroke") is { } stroke)
 		{
@@ -170,6 +167,17 @@ internal static class SvgRenderer
 
 		foreach (var child in group.Children)
 			AppendGroupHeader(sb, ds, child, palette, edges);
+	}
+
+	/// <summary>
+	/// Where a group's title starts. It moves to the right end of the header when a line runs through its usual place and that
+	/// end is clear.
+	/// </summary>
+	internal static double TitleLeft(PositionedGroup group, IReadOnlyList<PositionedEdge> edges)
+	{
+		var span = Sugiyama.Internal.FlowEdgeRouter.TitleWidth(group.Label, group.Width);
+		var atEnd = group.X + group.Width - span;
+		return atEnd > group.X && RunsThrough(edges, group.X, group.Y, span) && !RunsThrough(edges, atEnd, group.Y, span) ? atEnd : group.X;
 	}
 
 	private static bool RunsThrough(IReadOnlyList<PositionedEdge> edges, double x, double y, double width)
