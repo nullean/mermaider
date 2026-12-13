@@ -18,7 +18,14 @@ internal static class FlowEdgeRouter
 		internal double Cy => Y + (H / 2);
 	}
 
-	internal sealed record GroupBox(string Id, double X, double Y, double W, double H, HashSet<string> NodeIds, double LabelW = 0);
+	internal sealed record GroupBox(string Id, double X, double Y, double W, double H, HashSet<string> NodeIds, double LabelW = 0, bool TitleAtEnd = false)
+	{
+		/// <summary>Where the title starts: the left end of the header, or the right end when lines want to come through the left.</summary>
+		internal double TitleX => TitleAtEnd ? X + W - LabelW : X;
+	}
+
+	/// <summary>Roughly the width a group title takes in its header; the renderer places the title with the same figure.</summary>
+	internal static double TitleWidth(string label, double groupWidth) => Math.Min(groupWidth, 20 + (label.Length * 7.8));
 
 	internal sealed record RouteEdge(
 		int Index,
@@ -232,7 +239,7 @@ internal static class FlowEdgeRouter
 				double y0 = Math.Min(pts[i].Y, pts[i + 1].Y), y1 = Math.Max(pts[i].Y, pts[i + 1].Y);
 				foreach (var g in groups)
 				{
-					if (g.LabelW > 0 && x1 > g.X + 2 && x0 < g.X + g.LabelW && y1 > g.Y + 2 && y0 < g.Y + 28)
+					if (g.LabelW > 0 && x1 > g.TitleX + 2 && x0 < g.TitleX + g.LabelW && y1 > g.Y + 2 && y0 < g.Y + 28)
 						hits++;
 				}
 			}
@@ -1276,8 +1283,9 @@ internal static class FlowEdgeRouter
 		{
 			if (g.LabelW <= 0 || !g.NodeIds.Contains(b.MemberId) || g.NodeIds.Contains(other.MemberId))
 				continue;
+			// (a title at the right end is left to the router, which treats it as an obstacle)
 			var titleEnd = g.X + g.LabelW + Margin;
-			if (key >= titleEnd || key < g.X || titleEnd > hi)
+			if (g.TitleAtEnd || key >= titleEnd || key < g.X || titleEnd > hi)
 				continue;
 			// only the top row: anything of the subgraph above this node would sit between the port and the header
 			if (allBoxes.Any(o => o.Id != b.Id && g.NodeIds.Contains(o.Id) && o.Bottom <= b.Y && o.Right > titleEnd - g.LabelW && o.X < titleEnd))
@@ -1507,7 +1515,7 @@ internal static class FlowEdgeRouter
 				var hasT = g.NodeIds.Contains(tId);
 				if (!hasS && !hasT && mx > g.X && mx < g.X + g.W && my > g.Y && my < g.Y + g.H)
 					return null;
-				if (g.LabelW > 0 && x1 > g.X + 2 && x0 < g.X + g.LabelW && y1 > g.Y + 2 && y0 < g.Y + 28)
+				if (g.LabelW > 0 && x1 > g.TitleX + 2 && x0 < g.TitleX + g.LabelW && y1 > g.Y + 2 && y0 < g.Y + 28)
 					return null;
 				// a run that rides a border of a group it has nothing to do with reads as part of that group
 				if (!hasS && !hasT && RidesBorder(g, x0, y0, x1, y1))
@@ -1804,7 +1812,8 @@ internal static class FlowEdgeRouter
 	// in, across that group's title text.
 	private static bool UnderTitle(Box b, int side, double x, Box other, IReadOnlyList<GroupBox> groups) =>
 		side == 3 && groups.Any(
-			g => g.LabelW > 0 && g.NodeIds.Contains(b.MemberId) && !g.NodeIds.Contains(other.MemberId) && x >= g.X && x < g.X + g.LabelW + Margin
+			g => g.LabelW > 0 && g.NodeIds.Contains(b.MemberId) && !g.NodeIds.Contains(other.MemberId) && x >= g.TitleX -
+				(g.TitleAtEnd ? Margin : 0) && x < g.TitleX + g.LabelW + Margin
 		);
 
 	private static bool PortTaken(List<Plan> plans, Plan self, Box box, int side, double x, double y)

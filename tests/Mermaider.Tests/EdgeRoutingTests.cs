@@ -309,6 +309,37 @@ public class EdgeRoutingTests
 		label.Should().BeInRange(ys.Min() + ((ys.Max() - ys.Min()) / 4), ys.Max() - ((ys.Max() - ys.Min()) / 4));
 	}
 
+	// A group's title makes way for a line coming down into the group: the title moves to the other end, or the group widens.
+	[Test]
+	public void A_line_into_a_group_runs_straight_past_its_title()
+	{
+		var narrow = Layout(
+			"""
+			flowchart TD
+			    lb[Load balancer] --> web[Web]
+			    subgraph app[Application]
+			        web --> api[API]
+			    end
+			"""
+		);
+		var wide = Layout(
+			"""
+			flowchart TD
+			    d[D] --> e[E]
+			    subgraph bar[Bar SubGraph]
+			        e
+			        f[F]
+			    end
+			"""
+		);
+
+		foreach (var edge in new[] { narrow.Edges.Single(x => x.Source == "lb"), wide.Edges.Single(x => x.Source == "d") })
+		{
+			var points = edge.Points;
+			points.Take(points.Count - 1).Select(p => Math.Round(p.X)).Distinct().Should().ContainSingle();
+		}
+	}
+
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
 	[Test]
 	public void Edges_arriving_on_one_side_do_not_share_a_port()

@@ -66,7 +66,7 @@ internal static class SvgRenderer
 		}
 
 		foreach (var group in graph.Groups)
-			AppendGroupHeader(sb, ds, group, palette);
+			AppendGroupHeader(sb, ds, group, palette, graph.Edges);
 
 		foreach (var edge in graph.Edges)
 		{
@@ -138,8 +138,18 @@ internal static class SvgRenderer
 			AppendGroupBody(sb, ds, child, palette, depth + 1);
 	}
 
-	private static void AppendGroupHeader(StringBuilder sb, DesignSystem ds, PositionedGroup group, ClusterPalette? palette)
+	private static void AppendGroupHeader(
+		StringBuilder sb,
+		DesignSystem ds,
+		PositionedGroup group,
+		ClusterPalette? palette,
+		IReadOnlyList<PositionedEdge> edges
+	)
 	{
+		// The title moves to the right end of the header when a line runs through its usual place and that end is clear.
+		var span = Sugiyama.Internal.FlowEdgeRouter.TitleWidth(group.Label, group.Width);
+		var atEnd = group.X + group.Width - span;
+		var x = atEnd > group.X && RunsThrough(edges, group.X, group.Y, span) && !RunsThrough(edges, atEnd, group.Y, span) ? atEnd : group.X;
 		var family = GroupFamily(ds, group, palette);
 		if (InlineStyleValue(group.InlineStyle, "stroke") is { } stroke)
 		{
@@ -147,7 +157,7 @@ internal static class SvgRenderer
 			MultilineUtils.AppendMultilineText(
 				sb,
 				group.Label,
-				group.X + 12,
+				x + 12,
 				group.Y + (DesignSystem.StripHeight / 2),
 				DesignSystem.Px(TypeRole.Subheading),
 				ds.TextAttributes(TypeRole.Subheading, stroke, anchor: "start")
@@ -155,11 +165,28 @@ internal static class SvgRenderer
 		}
 		else
 		{
-			ds.AppendContainerHeader(sb, group.X, group.Y, group.Width, group.Label, family);
+			ds.AppendContainerHeader(sb, x, group.Y, group.X + group.Width - x, group.Label, family);
 		}
 
 		foreach (var child in group.Children)
-			AppendGroupHeader(sb, ds, child, palette);
+			AppendGroupHeader(sb, ds, child, palette, edges);
+	}
+
+	private static bool RunsThrough(IReadOnlyList<PositionedEdge> edges, double x, double y, double width)
+	{
+		foreach (var edge in edges)
+		{
+			if (edge.Style == EdgeStyle.Invisible)
+				continue;
+			for (var i = 1; i < edge.Points.Count; i++)
+			{
+				var (a, b) = (edge.Points[i - 1], edge.Points[i]);
+				if (Math.Max(a.X, b.X) > x + 2 && Math.Min(a.X, b.X) < x + width && Math.Max(a.Y, b.Y) > y + 2 && Math.Min(a.Y, b.Y) < y + 28)
+					return true;
+			}
+		}
+
+		return false;
 	}
 
 	// ========================================================================

@@ -275,9 +275,68 @@ public static class HierarchicalLayout
 			abs.Add(new FlowEdgeRouter.Box(id, r.X + pad, r.Y + pad, r.W, r.H, nodeById[id].Outline));
 		var groupBoxes = new List<FlowEdgeRouter.GroupBox>();
 
+		// A line from above into a group comes down through its header, at its member's centre.
+		List<(double X, bool Straight)> DropsInto(GroupRect g)
+		{
+			var drops = new List<(double X, bool Straight)>();
+			foreach (var e in input.Edges)
+			{
+				var fromInside = g.NodeIds.Contains(e.Source);
+				if (fromInside == g.NodeIds.Contains(e.Target))
+					continue;
+				var (inside, outside) = fromInside ? (e.Source, e.Target) : (e.Target, e.Source);
+				if (root.Nodes.TryGetValue(inside, out var member) && root.Nodes.TryGetValue(outside, out var other) && other.Y + other.H <= g.Y)
+					drops.Add((member.X + (member.W / 2), Math.Abs(member.X + (member.W / 2) - other.X - (other.W / 2)) < 1));
+			}
+
+			return drops;
+		}
+
+		// A group too narrow to hold its title beside those lines, at either end, widens evenly, where nothing is in the way.
+		void WidenForTitle(GroupRect g, GroupRect? parent, IReadOnlyList<GroupRect> siblings)
+		{
+			foreach (var c in g.Children)
+				WidenForTitle(c, g, g.Children);
+			// only when they all want one column (with several the router weaves whatever the width) and one of them can then run straight
+			var drops = DropsInto(g);
+			if (!drops.Any(d => d.Straight) || drops.Max(d => d.X) - drops.Min(d => d.X) > 1)
+				return;
+			var width = FlowEdgeRouter.TitleWidth(g.Label, g.W) + 8;
+			var needStart = drops.Max(d => g.X + width - d.X);
+			var needEnd = drops.Max(d => d.X - (g.X + g.W - width));
+			var by = Math.Min(needStart, needEnd);
+			if (by <= 0 || by > width)
+				return;
+			// and room for a second port beside the centred one
+			by += 16;
+			double x0 = g.X - by, x1 = g.X + g.W + by;
+
+			bool InTheWay(double x, double y, double w, double h) => x < x1 + 8 && x + w > x0 - 8 && y < g.Y + g.H && y + h > g.Y;
+
+			if (
+				(parent is not null && (x0 < parent.X + 8 || x1 > parent.X + parent.W - 8)) || siblings.Any(
+					o => o != g && InTheWay(o.X, o.Y, o.W, o.H)
+				) || root.Nodes.Any(n => !g.NodeIds.Contains(n.Key) && InTheWay(n.Value.X, n.Value.Y, n.Value.W, n.Value.H))
+			)
+				return;
+			g.X = x0;
+			g.W = x1 - x0;
+		}
+
+		foreach (var g in root.Groups)
+			WidenForTitle(g, null, root.Groups);
+
+		// The title moves to the other end of the header only when no line wants that end and one wants the usual place.
+		bool TitleBelongsAtEnd(GroupRect g, double width)
+		{
+			var drops = DropsInto(g);
+			return drops.Any(d => d.X < g.X + width + 8) && !drops.Any(d => d.X > g.X + g.W - width - 8);
+		}
+
 		void Flatten(GroupRect g)
 		{
-			groupBoxes.Add(new FlowEdgeRouter.GroupBox(g.Id, g.X + pad, g.Y + pad, g.W, g.H, g.NodeIds, Math.Min(g.W, 20 + (g.Label.Length * 7.8))));
+			var width = FlowEdgeRouter.TitleWidth(g.Label, g.W);
+			groupBoxes.Add(new FlowEdgeRouter.GroupBox(g.Id, g.X + pad, g.Y + pad, g.W, g.H, g.NodeIds, width, TitleBelongsAtEnd(g, width)));
 			foreach (var c in g.Children)
 				Flatten(c);
 		}
