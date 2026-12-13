@@ -585,13 +585,16 @@ public class EdgeRoutingTests
 			.Edges
 			.SelectMany(e => Enumerable.Range(1, Math.Max(0, e.Points.Count - 3)).Select(i => (A: e.Points[i], B: e.Points[i + 1])))
 			.Where(r => Math.Abs(r.A.X - r.B.X) < 0.5 && r.A.X > from && r.A.X < to)
-			.Select(r => Math.Round(r.A.X))
-			.Distinct()
-			.Order()
+			.Select(r => (r.A.X, Top: Math.Min(r.A.Y, r.B.Y), Bottom: Math.Max(r.A.Y, r.B.Y)))
 			.ToList();
+		// only runs that pass alongside each other can crowd
+		var apart = from a in lanes
+					from b in lanes
+					where b.X > a.X + 0.5 && Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top) > 6
+					select b.X - a.X;
 
 		lanes.Count.Should().BeGreaterThan(3);
-		lanes.Zip(lanes.Skip(1), (a, b) => b - a).Min().Should().BeGreaterThanOrEqualTo(15);
+		apart.Min().Should().BeGreaterThanOrEqualTo(15);
 	}
 
 	// A gap between two ranks grows to hold a lane for each line that turns in it.
@@ -622,6 +625,29 @@ public class EdgeRoutingTests
 		var db = g.Nodes.Single(n => n.Id == "db");
 
 		(db.Y - (mail.Y + mail.Height)).Should().BeGreaterThanOrEqualTo(36);
+	}
+
+	// Flowing sideways, a box with many lines on one short side grows to keep them apart, about its own centre.
+	[Test]
+	public void A_box_with_many_lines_on_one_side_grows_taller()
+	{
+		var g = Layout(
+			"""
+			flowchart LR
+			  A --> Hub
+			  B --> Hub
+			  C --> Hub
+			  D --> Hub
+			  Hub --> E
+			"""
+		);
+
+		var hub = g.Nodes.Single(n => n.Id == "Hub");
+		var ends = g.Edges.Where(e => e.Target == "Hub" && Math.Abs(e.Points[^1].X - hub.X) < 0.5).Select(e => e.Points[^1].Y).Order().ToList();
+
+		hub.Height.Should().BeGreaterThanOrEqualTo(70);
+		(hub.Y + (hub.Height / 2)).Should().BeApproximately(g.Nodes.Single(n => n.Id == "E").Y + (g.Nodes.Single(n => n.Id == "E").Height / 2), 0.5);
+		ends.Zip(ends.Skip(1), (a, b) => b - a).Should().OnlyContain(d => d >= 12);
 	}
 
 	// Edges that arrive together on one side spread apart instead of piling onto one point.

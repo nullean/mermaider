@@ -272,6 +272,9 @@ public static class HierarchicalLayout
 		if (input.Subgraphs.Count > 0)
 			RoomForLanes(root, input);
 
+		if (input.Direction is LayoutDirection.LR or LayoutDirection.RL)
+			GrowForPorts(root, input, moved);
+
 		var pad = options.Padding;
 		var abs = new List<FlowEdgeRouter.Box>();
 		foreach (var (id, r) in root.Nodes)
@@ -902,6 +905,53 @@ public static class HierarchicalLayout
 				Visit(id);
 		}
 		return comp;
+	}
+
+	// Where the flow runs sideways, lines meet a box on its short sides. A box with several on one side grows about its centre
+	// to keep them apart, as far as the free space around it allows, so nothing else moves. Only a plain rectangle grows: other
+	// outlines would change their look.
+	private static void GrowForPorts(Placed root, LayoutGraph input, HashSet<string> moved)
+	{
+		const double pitch = 14, clear = 16, inside = 8, title = 28;
+		var groups = new List<GroupRect>();
+		var open = new Stack<GroupRect>(root.Groups);
+		while (open.Count > 0)
+		{
+			var g = open.Pop();
+			groups.Add(g);
+			foreach (var c in g.Children)
+				open.Push(c);
+		}
+
+		foreach (var node in input.Nodes.Where(n => n.Outline == default))
+		{
+			if (!root.Nodes.TryGetValue(node.Id, out var r))
+				continue;
+			var most = Math.Max(
+				input.Edges.Count(e => e.Source == node.Id && e.Target != node.Id),
+				input.Edges.Count(e => e.Target == node.Id && e.Source != node.Id)
+			);
+			var grow = most >= 3 ? (((most + 1) * pitch) - r.H) / 2 : 0;
+			if (grow <= 0)
+				continue;
+
+			foreach (var (id, o) in root.Nodes)
+			{
+				if (id == node.Id || o.X >= r.X + r.W || o.X + o.W <= r.X)
+					continue;
+				var free = o.Y >= r.Y + r.H ? o.Y - (r.Y + r.H) : r.Y - (o.Y + o.H);
+				grow = Math.Min(grow, free - clear);
+			}
+
+			foreach (var g in groups.Where(g => r.X >= g.X && r.X + r.W <= g.X + g.W && r.Y >= g.Y && r.Y + r.H <= g.Y + g.H))
+				grow = Math.Min(grow, Math.Min(r.Y - g.Y - title - inside, g.Y + g.H - (r.Y + r.H) - inside));
+
+			if (grow < 1)
+				continue;
+			root.Nodes[node.Id] = (r.X, r.Y - grow, r.W, r.H + (2 * grow));
+			// lines placed for the old height are routed afresh, so that their ends spread over the new one
+			_ = moved.Add(node.Id);
+		}
 	}
 
 	// A gap between two ranks needs a lane for every line that turns in it. Where it is too narrow for that, everything beyond it
