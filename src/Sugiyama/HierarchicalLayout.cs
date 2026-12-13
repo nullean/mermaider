@@ -264,6 +264,8 @@ public static class HierarchicalLayout
 		if (input.Subgraphs.Count > 0)
 		{
 			ReduceCrossingsBySwaps(root.Nodes, input, PathOf);
+			if (ReorderGroups(root, input))
+				ReduceCrossingsBySwaps(root.Nodes, input, PathOf);
 			CentreFansUnderParents(root.Nodes, root.Groups, input, options);
 			ClearGroupShadows(root.Nodes, root.Groups, input, options);
 		}
@@ -684,6 +686,182 @@ public static class HierarchicalLayout
 			if (!improved)
 				break;
 		}
+	}
+
+	/// <summary>
+	/// Groups are placed as blocks, each ordered without sight of what lies outside it. Here neighbouring blocks trade places,
+	/// and a group's contents are mirrored, whenever that leaves fewer crossings between straight centre-to-centre edges, or
+	/// as many with clearly shorter ones. Every move keeps the span it works in, so nothing else is disturbed.
+	/// </summary>
+	private static bool ReorderGroups(Placed root, LayoutGraph input)
+	{
+		var vertical = input.Direction is LayoutDirection.TD or LayoutDirection.BT;
+		var edges = input.Edges.Where(e => e.Source != e.Target && root.Nodes.ContainsKey(e.Source) && root.Nodes.ContainsKey(e.Target)).ToList();
+		if (edges.Count is < 3 or > 80 || root.Groups.Count == 0)
+			return false;
+
+		(double X, double Y) C(string id) => (root.Nodes[id].X + (root.Nodes[id].W / 2), root.Nodes[id].Y + (root.Nodes[id].H / 2));
+
+		static double Orient((double X, double Y) p, (double X, double Y) q, (double X, double Y) r) =>
+			((q.X - p.X) * (r.Y - p.Y)) - ((q.Y - p.Y) * (r.X - p.X));
+
+		(int Crossings, double Length) Score()
+		{
+			var crossings = 0;
+			var length = 0.0;
+			for (var i = 0; i < edges.Count; i++)
+			{
+				var (a, b) = (C(edges[i].Source), C(edges[i].Target));
+				length += vertical ? Math.Abs(a.X - b.X) : Math.Abs(a.Y - b.Y);
+				for (var j = i + 1; j < edges.Count; j++)
+				{
+					var e = edges[j];
+					if (e.Source == edges[i].Source || e.Target == edges[i].Target || e.Source == edges[i].Target || e.Target == edges[i].Source)
+						continue;
+					var (c, d) = (C(e.Source), C(e.Target));
+					if (Orient(a, b, c) * Orient(a, b, d) < -1e-6 && Orient(c, d, a) * Orient(c, d, b) < -1e-6)
+						crossings++;
+				}
+			}
+
+			return (crossings, length);
+		}
+
+		// moves a group or a node along the cross axis, a group with everything in it
+		void Shift(GroupRect? group, string? node, double by)
+		{
+			if (group is null)
+			{
+				var r = root.Nodes[node!];
+				root.Nodes[node!] = vertical ? (r.X + by, r.Y, r.W, r.H) : (r.X, r.Y + by, r.W, r.H);
+				return;
+			}
+
+			foreach (var id in group.NodeIds.Where(root.Nodes.ContainsKey))
+				Shift(null, id, by);
+			var open = new Stack<GroupRect>([group]);
+			while (open.Count > 0)
+			{
+				var g = open.Pop();
+				if (vertical)
+					g.X += by;
+				else
+					g.Y += by;
+				foreach (var c in g.Children)
+					open.Push(c);
+			}
+		}
+
+		(double From, double To, double Start, double Size) Extent((GroupRect? Group, string? Node) item)
+		{
+			var (x, y, w, h) = item.Group is { } g ? (g.X, g.Y, g.W, g.H) : root.Nodes[item.Node!];
+			return vertical ? (y, y + h, x, w) : (x, x + w, y, h);
+		}
+
+		var containers = new List<(GroupRect? Group, List<GroupRect> Children)> { (null, root.Groups) };
+		for (var i = 0; i < containers.Count; i++)
+			containers.AddRange(containers[i].Children.Select(g => ((GroupRect?)g, g.Children)));
+
+		// reflects a group's contents across its middle
+		void Mirror(GroupRect g)
+		{
+			var middle = vertical ? g.X + (g.W / 2) : g.Y + (g.H / 2);
+			foreach (var id in g.NodeIds.Where(root.Nodes.ContainsKey).ToList())
+			{
+				var r = root.Nodes[id];
+				Shift(null, id, 2 * (middle - (vertical ? r.X + (r.W / 2) : r.Y + (r.H / 2))));
+			}
+
+			var open = new Stack<GroupRect>(g.Children);
+			while (open.Count > 0)
+			{
+				var c = open.Pop();
+				if (vertical)
+					c.X = (2 * middle) - c.X - c.W;
+				else
+					c.Y = (2 * middle) - c.Y - c.H;
+				foreach (var child in c.Children)
+					open.Push(child);
+			}
+		}
+
+		var best = Score();
+		var changed = false;
+
+		bool Better()
+		{
+			var now = Score();
+			if (now.Crossings > best.Crossings || (now.Crossings == best.Crossings && now.Length > best.Length - 40))
+				return false;
+			best = now;
+			return changed = true;
+		}
+
+		for (var pass = 0; pass < 4; pass++)
+		{
+			var improved = false;
+			foreach (var (group, children) in containers)
+			{
+				var inChild = children.SelectMany(c => c.NodeIds).ToHashSet(StringComparer.Ordinal);
+				var items = children
+					.Select(c => (Group: (GroupRect?)c, Node: (string?)null))
+					.Concat(
+						(group is null
+							? root.Nodes.Keys.Where(id => !inChild.Contains(id))
+							: group.NodeIds.Where(id => root.Nodes.ContainsKey(id) && !inChild.Contains(id))).OrderBy(id => id, StringComparer.Ordinal).Select(
+							id => (Group: (GroupRect?)null, Node: (string?)id)
+						)
+					)
+					.ToList();
+
+				for (var i = 0; i < items.Count; i++)
+				{
+					for (var j = 0; j < items.Count; j++)
+					{
+						var (a, b) = (items[i], items[j]);
+						if (i == j || (a.Group is null && b.Group is null))
+							continue;
+						var (first, second) = (Extent(a), Extent(b));
+						if (first.Start >= second.Start || Math.Min(first.To, second.To) - Math.Max(first.From, second.From) <= 0)
+							continue;
+						var gap = second.Start - (first.Start + first.Size);
+						var (lo, hi) = (first.Start, second.Start + second.Size);
+						var (from, to) = (Math.Min(first.From, second.From), Math.Max(first.To, second.To));
+						// only neighbours: nothing else may stand in the span the two share
+						if (
+							gap < 0 || items
+								.Where((_, k) => k != i && k != j)
+								.Select(Extent)
+								.Any(o => o.Start < hi && o.Start + o.Size > lo && o.From < to && o.To > from)
+						)
+							continue;
+						Shift(a.Group, a.Node, second.Size + gap);
+						Shift(b.Group, b.Node, -(first.Size + gap));
+						if (Better())
+						{
+							improved = true;
+							continue;
+						}
+
+						Shift(a.Group, a.Node, -(second.Size + gap));
+						Shift(b.Group, b.Node, first.Size + gap);
+					}
+				}
+
+				if (group is null)
+					continue;
+				Mirror(group);
+				if (Better())
+					improved = true;
+				else
+					Mirror(group);
+			}
+
+			if (!improved)
+				break;
+		}
+
+		return changed;
 	}
 
 	/// <summary>
