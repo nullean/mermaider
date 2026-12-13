@@ -396,6 +396,39 @@ public class EdgeRoutingTests
 		svg.Should().Contain(" A5,5 0 0 ");
 	}
 
+	// Neighbours in one column connect with one straight line, through as many group headers as lie between them.
+	[Test]
+	public void Neighbours_in_nested_groups_connect_straight()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    start([Start])
+			    subgraph l1[Level 1]
+			        n1[N1]
+			        subgraph l2[Level 2]
+			            n2[N2]
+			            subgraph l3[Level 3]
+			                n3[N3]
+			                subgraph l4[Level 4]
+			                    n4[N4]
+			                end
+			            end
+			        end
+			    end
+			    done([Done])
+			    start --> n1
+			    n1 --> n2
+			    n2 --> n3
+			    n3 --> n4
+			    n4 --> done
+			    n1 --> done
+			"""
+		);
+
+		g.Edges.Single(e => e.Source == "n3" && e.Target == "n4").Points.Select(p => Math.Round(p.X)).Distinct().Should().ContainSingle();
+	}
+
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
 	[Test]
 	public void Edges_arriving_on_one_side_do_not_share_a_port()

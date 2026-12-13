@@ -717,6 +717,9 @@ internal static class FlowEdgeRouter
 					.StartsWith('\u0002') || p.T.Id.StartsWith('\u0002')
 			)
 				continue;
+			// only round a box that is in the way: two neighbours belong on a straight line, however this one got bent
+			if (!boxes.Any(o => o.Y >= p.S.Bottom && o.Bottom <= p.T.Y && o.X < Math.Max(p.S.Right, p.T.Right) && o.Right > Math.Min(p.S.X, p.T.X)))
+				continue;
 			foreach (var side in new[] { 0, 2 })
 			{
 				if (

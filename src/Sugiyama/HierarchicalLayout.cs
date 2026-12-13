@@ -292,11 +292,12 @@ public static class HierarchicalLayout
 			return drops;
 		}
 
-		// A group too narrow to hold its title beside those lines, at either end, widens evenly, where nothing is in the way.
-		void WidenForTitle(GroupRect g, GroupRect? parent, IReadOnlyList<GroupRect> siblings)
+		// A group too narrow to hold its title beside those lines, at either end, widens evenly, and so do the groups around it that
+		// it would outgrow, when nothing is in the way of any of them.
+		void WidenForTitle(GroupRect g, List<(GroupRect Group, IReadOnlyList<GroupRect> Siblings)> chain)
 		{
 			foreach (var c in g.Children)
-				WidenForTitle(c, g, g.Children);
+				WidenForTitle(c, [.. chain, (c, g.Children)]);
 			// only when they all want one column (with several the router weaves whatever the width) and one of them can then run straight
 			var drops = DropsInto(g);
 			if (!drops.Any(d => d.Straight) || drops.Max(d => d.X) - drops.Min(d => d.X) > 1)
@@ -307,24 +308,39 @@ public static class HierarchicalLayout
 			var by = Math.Min(needStart, needEnd);
 			if (by <= 0 || by > width)
 				return;
-			// and room for a second port beside the centred one
-			by += 16;
-			double x0 = g.X - by, x1 = g.X + g.W + by;
+			// and, with several lines, room for a second port beside the centred one
+			by += drops.Count > 1 ? 16 : 4;
 
-			bool InTheWay(double x, double y, double w, double h) => x < x1 + 8 && x + w > x0 - 8 && y < g.Y + g.H && y + h > g.Y;
+			var grown = new List<(GroupRect Group, double By)>();
+			for (var i = chain.Count - 1; i >= 0 && by > 0; i--)
+			{
+				var (group, siblings) = chain[i];
+				double x0 = group.X - by, x1 = group.X + group.W + by;
 
-			if (
-				(parent is not null && (x0 < parent.X + 8 || x1 > parent.X + parent.W - 8)) || siblings.Any(
-					o => o != g && InTheWay(o.X, o.Y, o.W, o.H)
-				) || root.Nodes.Any(n => !g.NodeIds.Contains(n.Key) && InTheWay(n.Value.X, n.Value.Y, n.Value.W, n.Value.H))
-			)
-				return;
-			g.X = x0;
-			g.W = x1 - x0;
+				bool InTheWay(double x, double y, double w, double h) => x < x1 + 8 && x + w > x0 - 8 && y < group.Y + group.H && y + h > group.Y;
+
+				if (
+					siblings.Any(o => o != group && InTheWay(o.X, o.Y, o.W, o.H)) || root.Nodes.Any(
+						n => !group.NodeIds.Contains(n.Key) && InTheWay(n.Value.X, n.Value.Y, n.Value.W, n.Value.H)
+					)
+				)
+					return;
+				grown.Add((group, by));
+				// how much further the group around it has to reach to keep its margin
+				by = i > 0 ? chain[i - 1].Group.X + 8 - x0 : 0;
+				if (i > 0)
+					by = Math.Max(by, x1 - (chain[i - 1].Group.X + chain[i - 1].Group.W - 8));
+			}
+
+			foreach (var (group, growth) in grown)
+			{
+				group.X -= growth;
+				group.W += 2 * growth;
+			}
 		}
 
 		foreach (var g in root.Groups)
-			WidenForTitle(g, null, root.Groups);
+			WidenForTitle(g, [(g, root.Groups)]);
 
 		// The title moves to the other end of the header only when no line wants that end and one wants the usual place.
 		bool TitleBelongsAtEnd(GroupRect g, double width)
