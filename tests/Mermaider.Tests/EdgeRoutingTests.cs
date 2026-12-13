@@ -140,6 +140,49 @@ public class EdgeRoutingTests
 			points.Select(p => Math.Round(p.X)).Distinct().Should().ContainSingle();
 	}
 
+	// A jog right at the end of a line, only to reach a centred port, is dropped: the port moves to the run.
+	[Test]
+	public void A_line_does_not_jog_at_its_end_to_reach_a_centred_port()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    src[Source]
+			    subgraph ingest[Ingest]
+			        a1[Fetch] --> a2[Parse]
+			    end
+			    subgraph transform[Transform]
+			        b1[Normalise] --> b2[Enrich]
+			        subgraph inner[Validation]
+			            v1[Schema] --> v2[Rules]
+			        end
+			        b1 --> v1
+			        v2 --> b2
+			    end
+			    subgraph publish[Publish]
+			        c1[Index] --> c2[Serve]
+			    end
+			    src --> a1
+			    a2 --> b1
+			    b2 --> c1
+			    a2 -->|audit| c2
+			"""
+		);
+
+		// count changes of direction, so a spare midpoint in a straight run is not a turn
+		var turns = g.Edges.Sum(
+			e => e
+				.Points
+				.Zip(e.Points.Skip(1))
+				.Where(s => Math.Abs(s.First.X - s.Second.X) + Math.Abs(s.First.Y - s.Second.Y) > 0.5)
+				.Select(s => Math.Abs(s.First.X - s.Second.X) < 0.5)
+				.Aggregate((Turns: 0, Last: (bool?)null), (a, vertical) => (a.Turns + (a.Last is { } l && l != vertical ? 1 : 0), vertical))
+				.Turns
+		);
+
+		turns.Should().BeLessThanOrEqualTo(12);
+	}
+
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
 	[Test]
 	public void Edges_arriving_on_one_side_do_not_share_a_port()

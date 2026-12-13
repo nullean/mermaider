@@ -370,6 +370,7 @@ internal static class FlowEdgeRouter
 	private const double MaxPortShift = 11;
 	// a line that bends and comes back, by no more than this, is made straight by moving a port off its slot
 	private const double StraightenJog = 60;
+	private const double PortSlide = 25;
 	private const double TinyJog = 12;
 	private const double TitleCost = 500;
 	private const double LaneShare = 28;
@@ -738,6 +739,7 @@ internal static class FlowEdgeRouter
 
 		Untangle();
 		SlideRuns();
+		FlattenEnds();
 
 		// Ports on one side of a box are handed out before the lines are routed, so two lines can end up in the wrong order and
 		// cross just outside it. Swapping their places (and the runs that start there) keeps the spacing and removes the crossing.
@@ -888,6 +890,54 @@ internal static class FlowEdgeRouter
 				return false;
 			var atEnd = k == 0 || k == now.Count - 2;
 			return Math.Abs(dx) + Math.Abs(dy) >= (atEnd ? MinEnd : TinyJog);
+		}
+
+		// A jog next to a box that only brings the line to its slot is not worth two turns: the port moves to the run instead, as long
+		// as it stays well inside the side and clear of the other ports there.
+		void FlattenEnds()
+		{
+			foreach (var p in plans.Where(p => p.Fixed is null && p.Edge.LabelW <= 0).OrderBy(p => p.Edge.Index))
+			{
+				foreach (var atEnd in new[] { true, false })
+				{
+					var original = polylines[p.Edge.Index];
+					var box = atEnd ? p.T : p.S;
+					var side = atEnd ? p.TSide : p.SSide;
+					if (box.Outline != PortOutline.Rectangle || box.Id.StartsWith('\u0002'))
+						continue;
+					var work = atEnd ? original.ToList() : Enumerable.Reverse(original).ToList();
+					var n = work.Count;
+					if (n < 4)
+						continue;
+					LayoutPoint tip = work[n - 1], c = work[n - 2], b = work[n - 3], a = work[n - 4];
+					var alongX = side is 1 or 3;
+					var shaped = alongX ? Vertical(tip, c) && Horizontal(c, b) && Vertical(b, a) : Horizontal(tip, c) && Vertical(c, b) && Horizontal(b, a);
+					if (!shaped)
+						continue;
+					var port = alongX ? b.X : b.Y;
+					var (lo, hi) = alongX ? (box.X, box.Right) : (box.Y, box.Bottom);
+					if (Math.Abs(port - (alongX ? tip.X : tip.Y)) > PortSlide || port < lo + 10 || port > hi - 10)
+						continue;
+					var taken = plans.Where(q => !ReferenceEquals(q, p)).Any(q =>
+					{
+						var other = polylines[q.Edge.Index];
+						return (q.S.Id == box.Id && q.SSide == side && Math.Abs((alongX ? other[0].X : other[0].Y) - port) < 16) ||
+							(q.T.Id == box.Id && q.TSide == side && Math.Abs((alongX ? other[^1].X : other[^1].Y) - port) < 16);
+					});
+					if (taken)
+						continue;
+					var moved = work.Take(n - 3).ToList();
+					moved.Add(alongX ? new LayoutPoint(port, tip.Y) : new LayoutPoint(tip.X, port));
+					if (Math.Abs(moved[^1].X - a.X) + Math.Abs(moved[^1].Y - a.Y) < MinEnd)
+						continue;
+					var forward = atEnd ? moved : Enumerable.Reverse(moved).ToList();
+					if (CrossWeight(p.Edge.Index, forward) > CrossWeight(p.Edge.Index, original))
+						continue;
+					polylines[p.Edge.Index] = forward;
+					if (!Sound(p, original, forward))
+						polylines[p.Edge.Index] = original;
+				}
+			}
 		}
 
 		// crossings, a little worse for each one close to a box the line leaves or reaches
