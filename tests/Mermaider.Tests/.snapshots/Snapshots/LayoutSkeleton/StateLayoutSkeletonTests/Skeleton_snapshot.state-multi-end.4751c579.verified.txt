@@ -1,4 +1,4 @@
-﻿Layer 0: _start
+Layer 0: _start
 Layer 1: Active
 Layer 2: Inactive
 Layer 3: Closed
@@ -7,7 +7,7 @@ Edges:
   Active --close--> Closed [Bottom->Top] [D R D L D]
   Active --disable--> Inactive [Bottom->Top] [D L D R D]
   Closed ----> _end [Bottom->Top] [D]
-  Inactive --reactivate--> Active [Top->Bottom] [U R U L U]
+  Inactive --reactivate--> Active [Top->Bottom] [U L U]
   Inactive --close--> Closed [Bottom->Top] [D]
   _start ----> Active [Bottom->Top] [D]
 Ports:

@@ -34,6 +34,36 @@ public static class HierarchicalLayout
 
 	public static LayoutResult Compute(LayoutGraph input, LayoutOptions options)
 	{
+		var reordered = Arrange(input, options, reorder: true, out var changed);
+		if (!changed)
+			return reordered;
+
+		// reordering groups is chosen on straight lines; only the routed drawing says whether it helped
+		var asRanked = Arrange(input, options, reorder: false, out _);
+		return Cost(reordered) <= Cost(asRanked) ? reordered : asRanked;
+	}
+
+	// what a reader pays for in a drawing: a crossing costs as much as a few turns
+	private static int Cost(LayoutResult result)
+	{
+		const int perCrossing = 4;
+		var runs = result.Edges.SelectMany(e => e.Points.Zip(e.Points.Skip(1), (a, b) => (A: a, B: b))).ToList();
+		var level = runs.Where(r => Math.Abs(r.A.Y - r.B.Y) < 0.5).ToList();
+		var upright = runs.Where(r => Math.Abs(r.A.X - r.B.X) < 0.5).ToList();
+		var crossings = level.Sum(
+			h => upright.Count(
+				v => v.A.X > Math.Min(h.A.X, h.B.X) + 0.5 && v.A.X < Math.Max(h.A.X, h.B.X) - 0.5 && h.A.Y > Math.Min(v.A.Y, v.B.Y) + 0.5 && h.A.Y < Math.Max(
+					v.A.Y,
+					v.B.Y
+				) - 0.5
+			)
+		);
+		return (perCrossing * crossings) + result.Edges.Sum(e => Math.Max(0, e.Points.Count - 2));
+	}
+
+	private static LayoutResult Arrange(LayoutGraph input, LayoutOptions options, bool reorder, out bool changed)
+	{
+		changed = false;
 		var nodeById = input.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
 
 		// node -> ancestor subgraph path (first wins for overlapping membership)
@@ -67,13 +97,7 @@ public static class HierarchicalLayout
 			Index(sg);
 
 		// Global node ranks, only computed when some level has items that reference each other in a cycle
-		var nodeRanks = new Lazy<Dictionary<string, int>>(() => GlobalNodeRanks(input));
-		var nodeCycles = new Lazy<Dictionary<string, int>>(
-			() => StronglyConnected(
-				input.Nodes.Select(n => n.Id).ToList(),
-				input.Edges.Where(e => nodeById.ContainsKey(e.Source) && nodeById.ContainsKey(e.Target)).ToList()
-			)
-		);
+		var nodeRanks = new Lazy<Dictionary<string, int>>(() => BestNodeRanks(input, options, id => PathOf(id).Count == 0));
 
 		List<string> PathOf(string node) => paths.TryGetValue(node, out var p) ? p : [];
 
@@ -159,15 +183,22 @@ public static class HierarchicalLayout
 
 			// Mutually-referencing items (a cycle through subgraph boxes) are ordered by the order that turns the fewest edges backwards;
 			// only the layout copy of the edges is re-oriented.
-			itemEdges = OrientByNodeRanks(
+			var (byRank, closing) = OrientByNodeRanks(
 				itemNodes.Select(n => n.Id).ToList(),
 				OrientByMajority(itemEdges),
 				itemOrigin,
 				input.Edges,
 				ItemOf,
-				nodeRanks.Value,
-				nodeCycles.Value
+				nodeRanks.Value
 			);
+			itemEdges = byRank;
+			if (closing >= 0)
+			{
+				// the one edge that runs against the flow of the nodes closes the loop: it is drawn around the outside, not laid out
+				itemOrigin.RemoveAt(closing);
+				itemEdges.RemoveAt(closing);
+			}
+
 			itemEdges = OrientCycles(itemNodes.Select(n => n.Id).ToList(), itemEdges);
 
 			// A long back edge (closing a cycle of three or more items) is drawn as a loop around the outside; keeping it in the
@@ -263,9 +294,19 @@ public static class HierarchicalLayout
 		if (input.Subgraphs.Count > 0)
 		{
 			ReduceCrossingsBySwaps(root.Nodes, input, PathOf);
+			changed = reorder && ReorderGroups(root, input);
+			if (changed)
+				ReduceCrossingsBySwaps(root.Nodes, input, PathOf);
 			CentreFansUnderParents(root.Nodes, root.Groups, input, options);
+			ClearGroupShadows(root.Nodes, root.Groups, input, options);
 		}
 		var moved = root.Nodes.Where(kv => before[kv.Key] != kv.Value).Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
+
+		if (input.Subgraphs.Count > 0)
+			RoomForLanes(root, input);
+
+		if (input.Direction is LayoutDirection.LR or LayoutDirection.RL)
+			GrowForPorts(root, input, moved);
 
 		var pad = options.Padding;
 		var abs = new List<FlowEdgeRouter.Box>();
@@ -273,9 +314,88 @@ public static class HierarchicalLayout
 			abs.Add(new FlowEdgeRouter.Box(id, r.X + pad, r.Y + pad, r.W, r.H, nodeById[id].Outline));
 		var groupBoxes = new List<FlowEdgeRouter.GroupBox>();
 
+		// A line from above into a group comes down through its header, at its member's centre.
+		List<(double X, bool Straight)> DropsInto(GroupRect g)
+		{
+			var drops = new List<(double X, bool Straight)>();
+			foreach (var e in input.Edges)
+			{
+				var fromInside = g.NodeIds.Contains(e.Source);
+				if (fromInside == g.NodeIds.Contains(e.Target))
+					continue;
+				var (inside, outside) = fromInside ? (e.Source, e.Target) : (e.Target, e.Source);
+				if (root.Nodes.TryGetValue(inside, out var member) && root.Nodes.TryGetValue(outside, out var other) && other.Y + other.H <= g.Y)
+					drops.Add((member.X + (member.W / 2), Math.Abs(member.X + (member.W / 2) - other.X - (other.W / 2)) < 1));
+			}
+
+			return drops;
+		}
+
+		// A group too narrow to hold its title beside those lines, at either end, widens evenly, and so do the groups around it that
+		// it would outgrow, when nothing is in the way of any of them.
+		void WidenForTitle(GroupRect g, List<(GroupRect Group, IReadOnlyList<GroupRect> Siblings)> chain)
+		{
+			foreach (var c in g.Children)
+				WidenForTitle(c, [.. chain, (c, g.Children)]);
+			// only when they all want one column (with several the router weaves whatever the width) and one of them can then run straight
+			var drops = DropsInto(g);
+			if (!drops.Any(d => d.Straight) || drops.Max(d => d.X) - drops.Min(d => d.X) > 1)
+				return;
+			var width = FlowEdgeRouter.TitleWidth(g.Label, g.W) + 8;
+			var needStart = drops.Max(d => g.X + width - d.X);
+			var needEnd = drops.Max(d => d.X - (g.X + g.W - width));
+			var by = Math.Min(needStart, needEnd);
+			if (by <= 0 || by > width)
+				return;
+			// and, with several lines, room for a second port beside the centred one
+			by += drops.Count > 1 ? 16 : 4;
+
+			var grown = new List<(GroupRect Group, double By)>();
+			for (var i = chain.Count - 1; i >= 0 && by > 0; i--)
+			{
+				var (group, siblings) = chain[i];
+				double x0 = group.X - by, x1 = group.X + group.W + by;
+
+				bool InTheWay(double x, double y, double w, double h) => x < x1 + 8 && x + w > x0 - 8 && y < group.Y + group.H && y + h > group.Y;
+
+				if (
+					siblings.Any(o => o != group && InTheWay(o.X, o.Y, o.W, o.H)) || root.Nodes.Any(
+						n => !group.NodeIds.Contains(n.Key) && InTheWay(n.Value.X, n.Value.Y, n.Value.W, n.Value.H)
+					)
+				)
+					return;
+				grown.Add((group, by));
+				// how much further the group around it has to reach to keep its margin
+				by = i > 0 ? chain[i - 1].Group.X + 8 - x0 : 0;
+				if (i > 0)
+					by = Math.Max(by, x1 - (chain[i - 1].Group.X + chain[i - 1].Group.W - 8));
+			}
+
+			foreach (var (group, growth) in grown)
+			{
+				group.X -= growth;
+				group.W += 2 * growth;
+			}
+		}
+
+		foreach (var g in root.Groups)
+			WidenForTitle(g, [(g, root.Groups)]);
+
+		// The title moves to the other end of the header only when no line wants that end and one wants the usual place.
+		bool TitleBelongsAtEnd(GroupRect g, double width)
+		{
+			var drops = DropsInto(g);
+			// several lines into one box spread along its side, a quarter of its width either way
+			double Spread((double X, bool Straight) d) =>
+				drops.Count(o => o.X == d.X) > 1 ? root.Nodes.Values.Where(n => Math.Abs(n.X + (n.W / 2) - d.X) < 0.5).Max(n => n.W) / 4 : 0;
+
+			return drops.Any(d => d.X - Spread(d) < g.X + width + 8) && !drops.Any(d => d.X + Spread(d) > g.X + g.W - width - 8);
+		}
+
 		void Flatten(GroupRect g)
 		{
-			groupBoxes.Add(new FlowEdgeRouter.GroupBox(g.Id, g.X + pad, g.Y + pad, g.W, g.H, g.NodeIds, Math.Min(g.W, 20 + (g.Label.Length * 7.8))));
+			var width = FlowEdgeRouter.TitleWidth(g.Label, g.W);
+			groupBoxes.Add(new FlowEdgeRouter.GroupBox(g.Id, g.X + pad, g.Y + pad, g.W, g.H, g.NodeIds, width, TitleBelongsAtEnd(g, width)));
 			foreach (var c in g.Children)
 				Flatten(c);
 		}
@@ -422,6 +542,81 @@ public static class HierarchicalLayout
 	}
 
 	/// <summary>
+	/// A node that sits in the cross-axis shadow of a subgraph lying between it and some of its other targets would have to send
+	/// those edges past the subgraph's border. It slides sideways, to the nearer side, until it clears the subgraph, provided
+	/// the moved node stays clear of every other box. (mermaid.js places such a hub just beside the subgraph.)
+	/// </summary>
+	private static void ClearGroupShadows(
+		Dictionary<string, (double X, double Y, double W, double H)> nodes,
+		List<GroupRect> roots,
+		LayoutGraph input,
+		LayoutOptions options
+	)
+	{
+		var vertical = input.Direction is LayoutDirection.TD or LayoutDirection.BT;
+		var sign = input.Direction is LayoutDirection.BT or LayoutDirection.RL ? -1 : 1;
+
+		double Flow(double x, double y, double w, double h) => sign * (vertical ? y + (h / 2) : x + (w / 2));
+
+		var rootGroupOf = roots.SelectMany(g => g.NodeIds.Select(n => (n, g))).ToDictionary(t => t.n, t => t.g, StringComparer.Ordinal);
+		var targetsOf = input
+			.Edges
+			.Where(e => e.Source != e.Target && e.SourceGroup is null && e.TargetGroup is null && nodes.ContainsKey(e.Source) && nodes.ContainsKey(e.Target))
+			.GroupBy(e => e.Source, StringComparer.Ordinal)
+			.ToDictionary(g => g.Key, g => g.Select(e => e.Target).Distinct(StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+		var spacing = options.NodeSpacing;
+
+		foreach (var id in nodes.Keys.Where(k => !rootGroupOf.ContainsKey(k) && targetsOf.ContainsKey(k)).ToList())
+		{
+			var r = nodes[id];
+			var rFlow = Flow(r.X, r.Y, r.W, r.H);
+			foreach (var g in roots)
+			{
+				var gFlow = Flow(g.X, g.Y, g.W, g.H);
+				var gLo = vertical ? g.X : g.Y;
+				var gHi = vertical ? g.X + g.W : g.Y + g.H;
+				var lo = vertical ? r.X : r.Y;
+				var hi = vertical ? r.X + r.W : r.Y + r.H;
+				// the node is above (before) the subgraph and overlaps it across the flow...
+				if (gFlow <= rFlow || hi <= gLo || lo >= gHi)
+					continue;
+				// ...and one of its targets lies beyond the subgraph, outside it
+				var beyond = targetsOf[id].Any(t =>
+				{
+					if (g.NodeIds.Contains(t))
+						return false;
+					var q = nodes[t];
+					return Flow(q.X, q.Y, q.W, q.H) > gFlow + ((vertical ? g.H : g.W) / 2);
+				});
+				if (!beyond)
+					continue;
+				var toHigh = gHi + (spacing / 2) - lo;
+				var toLow = gLo - (spacing / 2) - hi;
+				foreach (var shift in new[] { toHigh, toLow }.OrderBy(Math.Abs))
+				{
+					var nx = vertical ? r.X + shift : r.X;
+					var ny = vertical ? r.Y : r.Y + shift;
+					if (nx < 0 || ny < 0)
+						continue;
+
+					bool Hits(double x, double y, double w, double h) =>
+						nx < x + w + (spacing / 2) && nx + r.W > x - (spacing / 2) && ny < y + h + (spacing / 2) && ny + r.H > y - (spacing / 2);
+
+					var free = nodes.Where(kv => kv.Key != id).All(kv => !Hits(kv.Value.X, kv.Value.Y, kv.Value.W, kv.Value.H)) && roots.All(
+						q => !Hits(q.X, q.Y, q.W, q.H)
+					);
+					if (!free)
+						continue;
+					nodes[id] = (nx, ny, r.W, r.H);
+					r = nodes[id];
+					rFlow = Flow(r.X, r.Y, r.W, r.H);
+					break;
+				}
+			}
+		}
+	}
+
+	/// <summary>
 	/// Each level is laid out on its own, so edges crossing a subgraph border are invisible to its interior ordering.
 	/// Here, on the composed boxes, adjacent same-layer siblings are swapped (span preserved) whenever that lowers the
 	/// number of crossings between straight centre-to-centre edges.
@@ -525,6 +720,186 @@ public static class HierarchicalLayout
 	}
 
 	/// <summary>
+	/// Groups are placed as blocks, each ordered without sight of what lies outside it. Here neighbouring blocks trade places,
+	/// and a group's contents are mirrored, whenever that leaves fewer crossings between straight centre-to-centre edges, or
+	/// as many with clearly shorter ones. Every move keeps the span it works in, so nothing else is disturbed.
+	/// </summary>
+	private static bool ReorderGroups(Placed root, LayoutGraph input)
+	{
+		var vertical = input.Direction is LayoutDirection.TD or LayoutDirection.BT;
+		var edges = input.Edges.Where(e => e.Source != e.Target && root.Nodes.ContainsKey(e.Source) && root.Nodes.ContainsKey(e.Target)).ToList();
+		if (edges.Count is < 3 or > 80 || root.Groups.Count == 0)
+			return false;
+
+		(double X, double Y) C(string id) => (root.Nodes[id].X + (root.Nodes[id].W / 2), root.Nodes[id].Y + (root.Nodes[id].H / 2));
+
+		static double Orient((double X, double Y) p, (double X, double Y) q, (double X, double Y) r) =>
+			((q.X - p.X) * (r.Y - p.Y)) - ((q.Y - p.Y) * (r.X - p.X));
+
+		(int Crossings, double Length) Score()
+		{
+			var crossings = 0;
+			var length = 0.0;
+			for (var i = 0; i < edges.Count; i++)
+			{
+				var (a, b) = (C(edges[i].Source), C(edges[i].Target));
+				length += vertical ? Math.Abs(a.X - b.X) : Math.Abs(a.Y - b.Y);
+				for (var j = i + 1; j < edges.Count; j++)
+				{
+					var e = edges[j];
+					if (e.Source == edges[i].Source || e.Target == edges[i].Target || e.Source == edges[i].Target || e.Target == edges[i].Source)
+						continue;
+					var (c, d) = (C(e.Source), C(e.Target));
+					if (Orient(a, b, c) * Orient(a, b, d) < -1e-6 && Orient(c, d, a) * Orient(c, d, b) < -1e-6)
+						crossings++;
+				}
+			}
+
+			return (crossings, length);
+		}
+
+		// moves a group or a node along the cross axis, a group with everything in it
+		void Shift(GroupRect? group, string? node, double by)
+		{
+			if (group is null)
+			{
+				var r = root.Nodes[node!];
+				root.Nodes[node!] = vertical ? (r.X + by, r.Y, r.W, r.H) : (r.X, r.Y + by, r.W, r.H);
+				return;
+			}
+
+			foreach (var id in group.NodeIds.Where(root.Nodes.ContainsKey))
+				Shift(null, id, by);
+			var open = new Stack<GroupRect>([group]);
+			while (open.Count > 0)
+			{
+				var g = open.Pop();
+				if (vertical)
+					g.X += by;
+				else
+					g.Y += by;
+				foreach (var c in g.Children)
+					open.Push(c);
+			}
+		}
+
+		(double From, double To, double Start, double Size) Extent((GroupRect? Group, string? Node) item)
+		{
+			var (x, y, w, h) = item.Group is { } g ? (g.X, g.Y, g.W, g.H) : root.Nodes[item.Node!];
+			return vertical ? (y, y + h, x, w) : (x, x + w, y, h);
+		}
+
+		var containers = new List<(GroupRect? Group, List<GroupRect> Children)> { (null, root.Groups) };
+		for (var i = 0; i < containers.Count; i++)
+			containers.AddRange(containers[i].Children.Select(g => ((GroupRect?)g, g.Children)));
+
+		// reflects a group's contents across its middle
+		void Mirror(GroupRect g)
+		{
+			// about the middle of what is in it, not of the box: the title bar takes room on one side only
+			var spans = g.NodeIds.Where(root.Nodes.ContainsKey).Select(id => Extent((null, id))).Concat(g.Children.Select(c => Extent((c, null)))).ToList();
+			if (spans.Count == 0)
+				return;
+			var middle = (spans.Min(e => e.Start) + spans.Max(e => e.Start + e.Size)) / 2;
+			foreach (var id in g.NodeIds.Where(root.Nodes.ContainsKey).ToList())
+			{
+				var r = root.Nodes[id];
+				Shift(null, id, 2 * (middle - (vertical ? r.X + (r.W / 2) : r.Y + (r.H / 2))));
+			}
+
+			var open = new Stack<GroupRect>(g.Children);
+			while (open.Count > 0)
+			{
+				var c = open.Pop();
+				if (vertical)
+					c.X = (2 * middle) - c.X - c.W;
+				else
+					c.Y = (2 * middle) - c.Y - c.H;
+				foreach (var child in c.Children)
+					open.Push(child);
+			}
+		}
+
+		var best = Score();
+		var changed = false;
+
+		bool Better()
+		{
+			var now = Score();
+			if (now.Crossings > best.Crossings || (now.Crossings == best.Crossings && now.Length > best.Length - 40))
+				return false;
+			best = now;
+			return changed = true;
+		}
+
+		for (var pass = 0; pass < 4; pass++)
+		{
+			var improved = false;
+			foreach (var (group, children) in containers)
+			{
+				var inChild = children.SelectMany(c => c.NodeIds).ToHashSet(StringComparer.Ordinal);
+				var items = children
+					.Select(c => (Group: (GroupRect?)c, Node: (string?)null))
+					.Concat(
+						(group is null
+							? root.Nodes.Keys.Where(id => !inChild.Contains(id))
+							: group.NodeIds.Where(id => root.Nodes.ContainsKey(id) && !inChild.Contains(id))).OrderBy(id => id, StringComparer.Ordinal).Select(
+							id => (Group: (GroupRect?)null, Node: (string?)id)
+						)
+					)
+					.ToList();
+
+				for (var i = 0; i < items.Count; i++)
+				{
+					for (var j = 0; j < items.Count; j++)
+					{
+						var (a, b) = (items[i], items[j]);
+						if (i == j || (a.Group is null && b.Group is null))
+							continue;
+						var (first, second) = (Extent(a), Extent(b));
+						if (first.Start >= second.Start || Math.Min(first.To, second.To) - Math.Max(first.From, second.From) <= 0)
+							continue;
+						var gap = second.Start - (first.Start + first.Size);
+						var (lo, hi) = (first.Start, second.Start + second.Size);
+						var (from, to) = (Math.Min(first.From, second.From), Math.Max(first.To, second.To));
+						// only neighbours: nothing else may stand in the span the two share
+						if (
+							gap < 0 || items
+								.Where((_, k) => k != i && k != j)
+								.Select(Extent)
+								.Any(o => o.Start < hi && o.Start + o.Size > lo && o.From < to && o.To > from)
+						)
+							continue;
+						Shift(a.Group, a.Node, second.Size + gap);
+						Shift(b.Group, b.Node, -(first.Size + gap));
+						if (Better())
+						{
+							improved = true;
+							continue;
+						}
+
+						Shift(a.Group, a.Node, -(second.Size + gap));
+						Shift(b.Group, b.Node, first.Size + gap);
+					}
+				}
+
+				if (group is null)
+					continue;
+				Mirror(group);
+				if (Better())
+					improved = true;
+				else
+					Mirror(group);
+			}
+
+			if (!improved)
+				break;
+		}
+
+		return changed;
+	}
+
+	/// <summary>
 	/// Items that reference each other through a cycle are laid out in the order that turns the fewest edges backwards:
 	/// a weighted greedy feedback-arc-set order, used only when it beats declaration order. Only edges
 	/// inside a strongly connected component are re-oriented, and only in the layout copy.
@@ -552,61 +927,22 @@ public static class HierarchicalLayout
 	}
 
 	/// <summary>
-	/// Longest-path ranks over the whole node graph (back edges found by a depth-first walk are ignored), with pure sources
-	/// pulled down next to their first consumer, the way a global ranking places them. Only used to order items that sit in a cycle.
+	/// Ranks the whole graph, trying the node order the layout was given and the order with the nodes that sit in no subgraph
+	/// first, and keeps the ranking that turns the fewest edges backwards. Where cycles are broken depends on where the walk
+	/// starts, and a cycle should be broken at the fewest edges; a tie takes the plain nodes first, the order mermaid.js walks them in.
 	/// </summary>
-	private static Dictionary<string, int> GlobalNodeRanks(LayoutGraph input)
+	private static Dictionary<string, int> BestNodeRanks(LayoutGraph input, LayoutOptions options, Func<string, bool> inNoSubgraph)
 	{
-		var ids = input.Nodes.Select(n => n.Id).ToList();
-		var succ = ids.ToDictionary(i => i, _ => new List<string>(), StringComparer.Ordinal);
-		foreach (var e in input.Edges)
-		{
-			if (e.Source != e.Target && succ.TryGetValue(e.Source, out var list) && succ.ContainsKey(e.Target))
-				list.Add(e.Target);
-		}
+		var given = SugiyamaLayout.RankNodes(input, options);
+		var looseFirst = input.Nodes.Where(n => inNoSubgraph(n.Id)).Concat(input.Nodes.Where(n => !inNoSubgraph(n.Id))).ToList();
+		if (looseFirst.Count == 0 || looseFirst.Zip(input.Nodes, (a, b) => a.Id == b.Id).All(same => same))
+			return given;
 
-		var state = new Dictionary<string, int>(StringComparer.Ordinal); // 1 = on the stack, 2 = done
-		var finished = new List<string>();
-		var forward = ids.ToDictionary(i => i, _ => new List<string>(), StringComparer.Ordinal);
+		var alternative = SugiyamaLayout.RankNodes(input with { Nodes = looseFirst }, options);
 
-		void Visit(string v)
-		{
-			state[v] = 1;
-			foreach (var w in succ[v])
-			{
-				var st = state.GetValueOrDefault(w);
-				if (st == 1)
-					continue; // back edge
-				forward[v].Add(w);
-				if (st == 0)
-					Visit(w);
-			}
+		int Backwards(Dictionary<string, int> r) => input.Edges.Count(e => r.TryGetValue(e.Source, out var a) && r.TryGetValue(e.Target, out var b) && a > b);
 
-			state[v] = 2;
-			finished.Add(v);
-		}
-
-		foreach (var id in ids)
-		{
-			if (!state.ContainsKey(id))
-				Visit(id);
-		}
-
-		var rank = ids.ToDictionary(i => i, _ => 0, StringComparer.Ordinal);
-		var hasPred = new HashSet<string>(StringComparer.Ordinal);
-		for (var i = finished.Count - 1; i >= 0; i--)
-		{
-			var v = finished[i];
-			foreach (var w in forward[v])
-			{
-				rank[w] = Math.Max(rank[w], rank[v] + 1);
-				_ = hasPred.Add(w);
-			}
-		}
-
-		foreach (var v in finished.Where(v => !hasPred.Contains(v) && forward[v].Count > 0))
-			rank[v] = forward[v].Min(w => rank[w]) - 1;
-		return rank;
+		return Backwards(given) < Backwards(alternative) ? given : alternative;
 	}
 
 	/// <summary>
@@ -614,14 +950,13 @@ public static class HierarchicalLayout
 	/// order at the item level, but the nodes inside them do. Each item in such a cycle is placed by the global rank at which its
 	/// flow first leaves it, and the edges of the cycle are pointed along that order. Items outside a cycle are untouched.
 	/// </summary>
-	private static List<LayoutEdge> OrientByNodeRanks(
+	private static (List<LayoutEdge> Edges, int Closing) OrientByNodeRanks(
 		List<string> ids,
 		List<LayoutEdge> edges,
 		List<int> origin,
 		IReadOnlyList<LayoutEdge> nodeEdges,
 		Func<string, string> itemOf,
-		Dictionary<string, int> rank,
-		Dictionary<string, int> nodeScc
+		Dictionary<string, int> rank
 	)
 	{
 		var scc = StronglyConnected(ids, edges);
@@ -633,28 +968,7 @@ public static class HierarchicalLayout
 			.Select(g => g.Key)
 			.ToHashSet();
 		if (boxesIn.Count == 0)
-			return edges;
-
-		// A cycle that is also a cycle between the nodes themselves has no true order to recover: the ranks of its nodes
-		// depend on where the walk starts. Only a cycle that exists between the boxes alone is ordered by node rank.
-		var real = new HashSet<int>();
-		foreach (var oi in origin)
-		{
-			var orig = nodeEdges[oi];
-			var from = itemOf(orig.Source);
-			var to = itemOf(orig.Target);
-			if (
-				from != to && scc.TryGetValue(from, out var c) && scc.TryGetValue(to, out var c2) && c == c2 && nodeScc.TryGetValue(
-					orig.Source,
-					out var n1
-				) && nodeScc.TryGetValue(orig.Target, out var n2) && n1 == n2
-			)
-				_ = real.Add(c);
-		}
-
-		boxesIn.ExceptWith(real);
-		if (boxesIn.Count == 0)
-			return edges;
+			return (edges, -1);
 
 		// the layout copy of an edge may be turned around; the node edge it came from is not
 		var leaves = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -671,11 +985,16 @@ public static class HierarchicalLayout
 
 		int Key(string id) => leaves.GetValueOrDefault(id, int.MaxValue);
 
-		return edges.Select(
-			e => scc[e.Source] == scc[e.Target] && boxesIn.Contains(scc[e.Source]) && Key(e.Source) > Key(e.Target)
-				? e with { Source = e.Target, Target = e.Source }
-				: e
-		).ToList();
+		static bool IsBox(string id) => id.StartsWith("\u0001sg:", StringComparison.Ordinal);
+
+		bool Against(LayoutEdge e) => scc[e.Source] == scc[e.Target] && boxesIn.Contains(scc[e.Source]) && Key(e.Source) > Key(e.Target);
+
+		// A single edge against the flow, in a cycle of three or more items, is the one that closes the loop (a bundle between two
+		// boxes is not: it carries several node edges)
+		var against = Enumerable.Range(0, edges.Count).Where(i => Against(edges[i])).ToList();
+		var closing = against.Count == 1 && ids.Count(i => scc[i] == scc[edges[against[0]].Source]) >= 3 &&
+			!(IsBox(edges[against[0]].Source) && IsBox(edges[against[0]].Target)) ? against[0] : -1;
+		return (edges.Select(e => Against(e) ? e with { Source = e.Target, Target = e.Source } : e).ToList(), closing);
 	}
 
 	/// <summary>Items that reference each other (edges in both directions) are laid out in the direction that carries more edges.</summary>
@@ -799,6 +1118,121 @@ public static class HierarchicalLayout
 				Visit(id);
 		}
 		return comp;
+	}
+
+	// Where the flow runs sideways, lines meet a box on its short sides. A box with several on one side grows about its centre
+	// to keep them apart, as far as the free space around it allows, so nothing else moves. Only a plain rectangle grows: other
+	// outlines would change their look.
+	private static void GrowForPorts(Placed root, LayoutGraph input, HashSet<string> moved)
+	{
+		const double pitch = 14, clear = 16, inside = 8, title = 28;
+		var groups = new List<GroupRect>();
+		var open = new Stack<GroupRect>(root.Groups);
+		while (open.Count > 0)
+		{
+			var g = open.Pop();
+			groups.Add(g);
+			foreach (var c in g.Children)
+				open.Push(c);
+		}
+
+		foreach (var node in input.Nodes.Where(n => n.Outline == default))
+		{
+			if (!root.Nodes.TryGetValue(node.Id, out var r))
+				continue;
+			var most = Math.Max(
+				input.Edges.Count(e => e.Source == node.Id && e.Target != node.Id),
+				input.Edges.Count(e => e.Target == node.Id && e.Source != node.Id)
+			);
+			var grow = most >= 3 ? (((most + 1) * pitch) - r.H) / 2 : 0;
+			if (grow <= 0)
+				continue;
+
+			foreach (var (id, o) in root.Nodes)
+			{
+				if (id == node.Id || o.X >= r.X + r.W || o.X + o.W <= r.X)
+					continue;
+				var free = o.Y >= r.Y + r.H ? o.Y - (r.Y + r.H) : r.Y - (o.Y + o.H);
+				grow = Math.Min(grow, free - clear);
+			}
+
+			foreach (var g in groups.Where(g => r.X >= g.X && r.X + r.W <= g.X + g.W && r.Y >= g.Y && r.Y + r.H <= g.Y + g.H))
+				grow = Math.Min(grow, Math.Min(r.Y - g.Y - title - inside, g.Y + g.H - (r.Y + r.H) - inside));
+
+			if (grow < 1)
+				continue;
+			root.Nodes[node.Id] = (r.X, r.Y - grow, r.W, r.H + (2 * grow));
+			// lines placed for the old height are routed afresh, so that their ends spread over the new one
+			_ = moved.Add(node.Id);
+		}
+	}
+
+	// A gap between two ranks needs a lane for every line that turns in it. Where it is too narrow for that, everything beyond it
+	// moves along the flow by the difference, which keeps every order and alignment as it was.
+	private static void RoomForLanes(Placed root, LayoutGraph input)
+	{
+		const double pitch = 12;
+		var across = input.Direction is LayoutDirection.LR or LayoutDirection.RL;
+
+		double Start((double X, double Y, double W, double H) r) => across ? r.X : r.Y;
+
+		double End((double X, double Y, double W, double H) r) => across ? r.X + r.W : r.Y + r.H;
+
+		double Centre((double X, double Y, double W, double H) r) => across ? r.Y + (r.H / 2) : r.X + (r.W / 2);
+
+		var gaps = new List<(double From, double Extra)>();
+		var reached = double.NaN;
+		foreach (var r in root.Nodes.Values.OrderBy(Start))
+		{
+			if (Start(r) > reached)
+			{
+				var (from, to) = (reached, Start(r));
+				var turning = input.Edges.Count(
+					e => root.Nodes.TryGetValue(e.Source, out var a) && root.Nodes.TryGetValue(e.Target, out var b) && Math.Abs(Centre(a) - Centre(b)) > 1 &&
+						((End(a) <= from + 0.5 && Start(b) >= to - 0.5) || (End(b) <= from + 0.5 && Start(a) >= to - 0.5))
+				);
+				var extra = ((turning + 1) * pitch) - (to - from);
+				if (extra > 0)
+					gaps.Add((from, extra));
+			}
+
+			reached = double.IsNaN(reached) ? End(r) : Math.Max(reached, End(r));
+		}
+
+		if (gaps.Count == 0)
+			return;
+
+		double Moved(double at) => at + gaps.Where(g => at > g.From + 0.5).Sum(g => g.Extra);
+
+		(double X, double Y) Point(double x, double y) => across ? (Moved(x), y) : (x, Moved(y));
+
+		foreach (var id in root.Nodes.Keys.ToList())
+		{
+			var r = root.Nodes[id];
+			var (x, y) = Point(r.X, r.Y);
+			root.Nodes[id] = (x, y, r.W, r.H);
+		}
+
+		void Stretch(GroupRect g)
+		{
+			var (x0, y0) = Point(g.X, g.Y);
+			var (x1, y1) = Point(g.X + g.W, g.Y + g.H);
+			(g.X, g.Y, g.W, g.H) = (x0, y0, x1 - x0, y1 - y0);
+			foreach (var c in g.Children)
+				Stretch(c);
+		}
+
+		foreach (var g in root.Groups)
+			Stretch(g);
+
+		foreach (var key in root.Hints.Keys.ToList())
+		{
+			var (points, label) = root.Hints[key];
+			root.Hints[key] =
+				(points.Select(p => Point(p.X, p.Y)).Select(p => new LayoutPoint(p.X, p.Y)).ToList(), label is { } l
+					? new LayoutPoint(Point(l.X, l.Y).X, Point(l.X, l.Y).Y)
+					: null);
+		}
 	}
 
 	private static GroupRect Shift(GroupRect g, double dx, double dy)

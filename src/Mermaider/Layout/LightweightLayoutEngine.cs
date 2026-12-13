@@ -106,8 +106,9 @@ internal static class LightweightLayoutEngine
 		// would otherwise inflate layer spacing for every node including outer ones.
 		var innerSubgraphNodeMap = graph.Subgraphs.Count > 0 ? BuildInnerSubgraphNodeMap(graph.Subgraphs) : null;
 
-		// State diagrams use tighter layer spacing to match mermaid.js proportions (~53px center-to-center vs flowchart ~100px)
-		var baseLayerSpacing = isStateDiagramEarly ? Math.Min(30, layerSpacing) : layerSpacing;
+		// State diagrams use tighter layer spacing than flowcharts to stay close to mermaid.js proportions (~53px center-to-center vs
+		// flowchart ~100px), but not tighter than two straight ends: a line needs 20px after leaving a box and 20px before its arrowhead.
+		var baseLayerSpacing = isStateDiagramEarly ? Math.Min(40, layerSpacing) : layerSpacing;
 
 		var maxLabelExtent = layoutEdges
 			.Select(e =>

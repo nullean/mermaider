@@ -27,6 +27,31 @@ public static class SugiyamaLayout
 		return ComputeMultiComponent(input, components, options);
 	}
 
+	/// <summary>
+	/// The layer of every node when the whole graph is ranked at once (cycles broken by <see cref="CycleRemover"/>, subgraphs kept
+	/// contiguous by <see cref="NestingGraphRanker"/>), the way a global ranking places them. Only the ranking runs: no ordering,
+	/// no coordinates. <see cref="HierarchicalLayout"/> uses it to order subgraph boxes by the flow between their nodes.
+	/// </summary>
+	internal static Dictionary<string, int> RankNodes(LayoutGraph input, LayoutOptions options)
+	{
+		using var buf = BuildBuffer(input);
+		CycleRemover.Run(buf);
+		if (input.Subgraphs.Count > 0)
+		{
+			var (looseNodes, groups) = BuildNestingGroups(input, buf);
+			LayerAssigner.Run(buf, options.NaturalBackEdgeRouting, looseNodes, groups, options.ReverseSourceOrder);
+		}
+		else
+		{
+			LayerAssigner.Run(buf, options.NaturalBackEdgeRouting, reverseSourceOrder: options.ReverseSourceOrder);
+		}
+
+		var ranks = new Dictionary<string, int>(buf.RealNodeCount, StringComparer.Ordinal);
+		for (var i = 0; i < buf.RealNodeCount; i++)
+			ranks[buf.NodeIds[i]] = buf.Layers[i];
+		return ranks;
+	}
+
 	private static LayoutResult ComputeSingle(LayoutGraph input, LayoutOptions options)
 	{
 		using var buf = BuildBuffer(input);
@@ -136,7 +161,12 @@ public static class SugiyamaLayout
 
 		var useSideRouting = input.Direction is LayoutDirection.LR or LayoutDirection.RL;
 		var routes = options.PortAwareLayout || options.BalancedPlacement
-			? ErEdgeRouter.Run(buf, input.Edges, useSideRouting)
+			? ErEdgeRouter.Run(
+				buf,
+				input.Edges,
+				useSideRouting,
+				input.Nodes.Where(n => n.Outline != PortOutline.Rectangle).Select(n => n.Id).ToHashSet(StringComparer.Ordinal)
+			)
 			: EdgeRouter.Run(buf, useSideRouting, input.Edges, options.StrictTopDownFanout, options.NaturalBackEdgeRouting, options.ForceBottomExitFanOut);
 
 		if (input.Subgraphs.Count > 0)
@@ -687,7 +717,12 @@ public static class SugiyamaLayout
 			options.CancellationToken.ThrowIfCancellationRequested();
 			CrossingMinimizer.ApplyOrder(buf, candidates[i]);
 			CoordinateAssigner.Run(buf, options.NodeSpacing, options.LayerSpacing, options.TightSourceLayering);
-			var routes = ErEdgeRouter.Run(buf, input.Edges, useSideRouting: false);
+			var routes = ErEdgeRouter.Run(
+				buf,
+				input.Edges,
+				useSideRouting: false,
+				input.Nodes.Where(n => n.Outline != PortOutline.Rectangle).Select(n => n.Id).ToHashSet(StringComparer.Ordinal)
+			);
 			var crossings = ErEdgeRouter.CountCrossings(routes, input.Edges);
 			if (crossings >= bestCrossings)
 				continue;

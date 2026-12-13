@@ -1,20 +1,18 @@
-﻿Layer 0: internet
+Layer 0: internet
 Layer 1: router
-Layer 2: compute1, lb1, compute2, lb2
+Layer 2: lb1, compute1, compute2, lb2
 Layer 3: nat
 Groups:
 - project (layer=0 order=1) members=[router, nat]
   - subnet1 (layer=0 order=0) members=[compute1, lb1]
   - subnet2 (layer=0 order=2) members=[compute2, lb2]
 Edges:
-  compute1 ----> nat [Right->Top] [D R D]
-  compute2 ----> nat [Right->Top] [D L D]
+  compute1 ----> nat [Left->Top] [D R D]
+  compute2 ----> nat [Right->Right] [D L]
   internet ----> router [Bottom->Top] [D]
   nat ----> internet [Left->Left] [L U R]
-  router ----> compute1 [Bottom->Right] [D L D]
-  router ----> compute2 [Bottom->Right] [D R D]
+  router ----> compute1 [Left->Left] [L D]
+  router ----> compute2 [Right->Right] [R D]
 Ports:
-  compute1 Right: edge4,edge0
+  compute1 Left: edge4,edge0
   compute2 Right: edge5,edge1
-  nat Top: edge0,edge1
-  router Bottom: edge4,edge5

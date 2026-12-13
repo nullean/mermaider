@@ -1,11 +1,11 @@
-﻿Layer 0: DocumentationSet, SiteNavigation, FileNavigation
+Layer 0: DocumentationSet, SiteNavigation, FileNavigation
 Layer 1: DocumentationSetNavigation, TocItem, SiteSection, Page
 Layer 2: NavigationNode, SiteMount
 Layer 3: TocNavigation, HomeProvider, Phantom
 Layer 4: TableOfContents
 Edges:
   DocumentationSet --builds--> DocumentationSetNavigation [Bottom->Top] [D]
-  DocumentationSetNavigation --tree--> NavigationNode [Bottom->Top] [D R D]
+  DocumentationSetNavigation --tree--> NavigationNode [Bottom->Top] [D]
   FileNavigation --model--> Page [Bottom->Top] [D]
   Phantom --toc--> TableOfContents [Bottom->Top] [D L D]
   SiteMount --re-homes subtree--> HomeProvider [Bottom->Top] [D R D]

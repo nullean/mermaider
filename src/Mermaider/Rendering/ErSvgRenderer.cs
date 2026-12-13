@@ -36,8 +36,9 @@ internal static class ErSvgRenderer
 		StyleBlock.AppendStyleBlock(sb, context.Styles);
 		var ds = DesignSystem.For(context);
 
+		var uprights = SvgRenderer.Uprights(diagram.Relationships.Select(r => r.Points));
 		foreach (var rel in diagram.Relationships)
-			AppendRelationshipLine(sb, ds, rel, context.EdgeRadius);
+			AppendRelationshipLine(sb, ds, rel, context.EdgeRadius, uprights);
 
 		foreach (var entity in diagram.Entities)
 			AppendEntityBox(sb, ds, entity);
@@ -505,7 +506,13 @@ internal static class ErSvgRenderer
 
 	private const int MaxWaypointsForCurveSimplification = 5;
 
-	private static void AppendRelationshipLine(StringBuilder sb, DesignSystem ds, PositionedErRelationship rel, double cornerRadius)
+	private static void AppendRelationshipLine(
+		StringBuilder sb,
+		DesignSystem ds,
+		PositionedErRelationship rel,
+		double cornerRadius,
+		List<SvgRenderer.Upright> uprights
+	)
 	{
 		if (rel.Points.Count < 2)
 			return;
@@ -528,7 +535,7 @@ internal static class ErSvgRenderer
 			_ = sb.Append('"');
 		}
 		_ = sb.Append(" d=\"");
-		BuildErPath(sb, rel.Points, cornerRadius);
+		BuildErPath(sb, rel.Points, cornerRadius, uprights);
 		_ = sb
 			.Append("\" fill=\"none\" stroke=\"")
 			.Append(DesignSystem.EdgeColor)
@@ -541,13 +548,14 @@ internal static class ErSvgRenderer
 
 	// ER edges are pure orthogonal polylines (port → column → port, as routed by the layout) with
 	// uniformly rounded corners — no Bezier S/J-curves, so every edge has the same visual style.
-	private static void BuildErPath(StringBuilder sb, IReadOnlyList<Point> points, double cornerRadius)
+	private static void BuildErPath(StringBuilder sb, IReadOnlyList<Point> points, double cornerRadius, List<SvgRenderer.Upright> uprights)
 	{
 		if (points.Count < 2)
 			return;
 
 		var p = points[0];
 		_ = sb.Append('M').Append(p.X).Append(',').Append(p.Y);
+		var from = p;
 		for (var i = 1; i < points.Count - 1; i++)
 		{
 			var prev = points[i - 1];
@@ -560,7 +568,11 @@ internal static class ErSvgRenderer
 			var inDy = Math.Sign(cur.Y - prev.Y);
 			var outDx = Math.Sign(next.X - cur.X);
 			var outDy = Math.Sign(next.Y - cur.Y);
-			if (r < 0.5 || (inDx == outDx && inDy == outDy))
+			var straight = inDx == outDx && inDy == outDy;
+			var trim = straight || r < 0.5 ? 0 : r;
+			SvgRenderer.AppendHops(sb, from, new Point(cur.X - (inDx * trim), cur.Y - (inDy * trim)), uprights);
+			from = new Point(cur.X + (outDx * trim), cur.Y + (outDy * trim));
+			if (r < 0.5 || straight)
 			{
 				_ = sb.Append(" L").Append(cur.X).Append(',').Append(cur.Y);
 				continue;
@@ -580,6 +592,7 @@ internal static class ErSvgRenderer
 				.Append(cur.Y + (outDy * r));
 		}
 		var last = points[^1];
+		SvgRenderer.AppendHops(sb, from, last, uprights);
 		_ = sb.Append(" L").Append(last.X).Append(',').Append(last.Y);
 	}
 

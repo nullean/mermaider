@@ -49,8 +49,9 @@ internal static class ClassSvgRenderer
 		foreach (var ns in diagram.Namespaces)
 			ds.AppendContainerBody(sb, ns.X, ns.Y, ns.Width, ns.Height, palette.GroupFamily(ns.Name), 0, "subgraph ns-box", NamespaceAttrs(ns));
 
+		var uprights = SvgRenderer.Uprights(diagram.Relationships.Select(r => r.Points));
 		foreach (var rel in diagram.Relationships)
-			AppendRelationship(sb, ds, rel, context.EdgeRadius);
+			AppendRelationship(sb, ds, rel, context.EdgeRadius, uprights);
 
 		foreach (var ns in diagram.Namespaces)
 			ds.AppendContainerHeader(sb, ns.X, ns.Y, ns.Width, ns.Name, palette.GroupFamily(ns.Name));
@@ -282,7 +283,13 @@ internal static class ClassSvgRenderer
 		ds.AppendMonoText(sb, ClassMemberColumns.DisplayName(member), nameX, y, TypeRole.Body, extraAttrs: extra.Length > 0 ? extra : null);
 	}
 
-	private static void AppendRelationship(StringBuilder sb, DesignSystem ds, PositionedClassRelationship rel, double cornerRadius)
+	private static void AppendRelationship(
+		StringBuilder sb,
+		DesignSystem ds,
+		PositionedClassRelationship rel,
+		double cornerRadius,
+		List<SvgRenderer.Upright> uprights
+	)
 	{
 		if (rel.Points.Count < 2)
 			return;
@@ -305,7 +312,7 @@ internal static class ClassSvgRenderer
 		}
 		_ = sb.Append(" d=\"");
 		if (SvgRenderer.IsOrthogonal(rel.Points))
-			SvgRenderer.BuildOrthogonalPath(sb, rel.Points, cornerRadius);
+			SvgRenderer.BuildOrthogonalPath(sb, rel.Points, cornerRadius, uprights);
 		else
 			SvgRenderer.BuildRoundedPath(sb, rel.Points, cornerRadius);
 		_ = sb

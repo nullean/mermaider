@@ -84,9 +84,10 @@ public partial class SubgraphCycleOrderTests
 		serverA.Should().BeLessThan(serverB, "Server A feeds Server B");
 	}
 
-	// When the nodes themselves cycle there is no node order to follow, and the layout keeps its own ordering.
+	// The nodes cycle here too (internet, lb, app, nat, internet). The cycle is broken at its one weakest edge (nat -> internet),
+	// which keeps the flow top to bottom: Public Subnet above Private Subnet, as mermaid.js draws it.
 	[Test]
-	public void Boxes_in_a_cycle_the_nodes_share_keep_their_declared_order()
+	public void Boxes_in_a_cycle_the_nodes_share_break_it_at_the_fewest_edges()
 	{
 		var svg = MermaidRenderer.RenderSvg(
 			"""

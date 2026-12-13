@@ -18,7 +18,7 @@ db-flow-01-system extra-bend 6
 db-flow-01-system tiny-jog 1
 db-flow-01-system balance 1
 db-flow-03-isolated line-overlap 1
-db-flow-03-isolated extra-bend 1
+db-flow-03-isolated extra-bend 2
 db-flow-03-isolated tiny-jog 1
 db-flow-04-composing extra-bend 2
 db-flow-04-composing balance 1

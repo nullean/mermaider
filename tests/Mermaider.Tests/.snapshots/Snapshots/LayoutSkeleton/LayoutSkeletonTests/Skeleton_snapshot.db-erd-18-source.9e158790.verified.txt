@@ -1,12 +1,12 @@
-﻿Layer 0: Checkout, Assembly, PublishEnvironment
+Layer 0: Checkout, Assembly, PublishEnvironment
 Layer 1: LinkRegistryEntry, DocumentationSet, Repository, NarrativeRepository, ContentSource
 Layer 2: GitOrigin, ContentSourceBranches
 Edges:
   Assembly --narrative--> NarrativeRepository [Bottom->Top] [D R D]
-  Assembly --references--> Repository [Bottom->Top] [D L D L D]
-  Checkout --resolves to--> DocumentationSet [Bottom->Top] [D R D]
+  Assembly --references--> Repository [Bottom->Top] [D L D]
+  Checkout --resolves to--> DocumentationSet [Bottom->Top] [D]
   Checkout --pinned CommitSha--> LinkRegistryEntry [Bottom->Top] [D L D]
-  Checkout --repository--> Repository [Bottom->Top] [D R D R D]
+  Checkout --repository--> Repository [Bottom->Top] [D R D]
   ContentSource --selects branch--> ContentSourceBranches [Bottom->Top] [D L D]
   DocumentationSet --origin--> GitOrigin [Bottom->Top] [D]
   PublishEnvironment --content_source--> ContentSource [Bottom->Top] [D]

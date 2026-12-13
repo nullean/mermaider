@@ -1,4 +1,4 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488.1666666666667 585.6" width="488.1666666666667" height="585.6" style="--bg:#FFFFFF;--fg:#27272A;--line:#546072;--accent:#3b82f6">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488.1666666666667 585.6" width="488.1666666666667" height="585.6" style="--bg:#FFFFFF;--fg:#27272A;--line:#546072;--accent:#3b82f6">
 <style>
   text { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
   .mono { font-family: ui-monospace, 'SF Mono', 'Cascadia Code', monospace; }
@@ -30,9 +30,9 @@
   .subgraph, .kanban-column { filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--fg) 7%, transparent)); }
 </style>
 
-<path class="class-relationship" data-from="Vehicle" data-to="Car" data-type="inheritance" data-marker-at="from" d="M162.4333333333334,204 L162.4333333333334,235.8 Q162.4333333333334,243.8 170.4333333333334,243.8 L268.5333333333333,243.8 Q276.5333333333333,243.8 276.5333333333333,251.8 L276.5333333333333,293.6" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-start="url(#m1814eb8b-mk-triangle-s)" />
-<path class="class-relationship" data-from="Vehicle" data-to="Truck" data-type="inheritance" data-marker-at="from" d="M107.10000000000005,204 L107.10000000000005,243.8 L107.10000000000005,243.8 L107.10000000000005,293.6" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-start="url(#m1814eb8b-mk-triangle-s)" />
-<path class="class-relationship" data-from="Electric" data-to="Car" data-type="realization" data-marker-at="from" data-label="optional" d="M342.9666666666667,156 L342.9666666666667,265.6 L342.9666666666667,265.6 L342.9666666666667,293.6" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-dasharray="5 4" marker-start="url(#m1814eb8b-mk-triangle-s)" />
+<path class="class-relationship" data-from="Vehicle" data-to="Car" data-type="inheritance" data-marker-at="from" d="M162.4333333333334,204 L162.4333333333334,240.8 Q162.4333333333334,248.8 170.4333333333334,248.8 L268.5333333333333,248.8 Q276.5333333333333,248.8 276.5333333333333,256.8 L276.5333333333333,293.6" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-start="url(#m1814eb8b-mk-triangle-s)" />
+<path class="class-relationship" data-from="Vehicle" data-to="Truck" data-type="inheritance" data-marker-at="from" d="M107,204 L107,248.8 L107,248.8 L107,293.5" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-start="url(#m1814eb8b-mk-triangle-s)" />
+<path class="class-relationship" data-from="Electric" data-to="Car" data-type="realization" data-marker-at="from" data-label="optional" d="M343,156 L343,168.5 Q343,176.5 335,176.5 L335,176.5 Q327,176.5 327,184.5 L327,293.5" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-dasharray="5 4" marker-start="url(#m1814eb8b-mk-triangle-s)" />
 <path class="class-relationship" data-from="Car" data-to="Engine" data-type="composition" data-marker-at="from" d="M301.8,385.6 L301.79999999999995,445.6" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-start="url(#m1814eb8b-mk-diamond-s)" />
 <g class="class-node" data-id="Vehicle" data-label="Vehicle" data-annotation="abstract">
   <rect x="51.76666666666671" y="40" width="166" height="164" rx="8" ry="8" fill="var(--bg)" stroke="none" />
@@ -117,7 +117,7 @@
   <text x="277.4" y="523.6" class="mono" text-anchor="start" font-size="var(--fs-s)" font-weight="400" fill="var(--_text)" dy="4.9">type</text>
 </g>
 <g class="edge-label" data-from="Electric" data-to="Car">
-  <rect x="312.8626666666667" y="214" width="60.208" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="342.97" y="224.8" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">optional</text>
+  <rect x="296.896" y="243.89999999999998" width="60.208" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="327" y="254.7" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">optional</text>
 </g>
 <defs>
   <linearGradient id="m1814eb8b-eb-p0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="color-mix(in srgb, #64748b 22%, var(--bg))" /><stop offset="1" stop-color="color-mix(in srgb, #64748b 15%, var(--bg))" /></linearGradient>

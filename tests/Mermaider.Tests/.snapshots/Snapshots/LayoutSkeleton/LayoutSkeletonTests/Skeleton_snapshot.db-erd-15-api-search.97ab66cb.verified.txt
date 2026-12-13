@@ -1,4 +1,4 @@
-﻿Layer 0: OpenApiRepository, Repository, ApiDeclaration, Page, SearchIndex
+Layer 0: OpenApiRepository, Repository, ApiDeclaration, Page, SearchIndex
 Layer 1: ApiVersionIndex, OpenApiSpec, Product, SearchDocument
 Layer 2: ApiSpecVersion
 Layer 3: ApiSupplementalDoc, ApiTag
@@ -14,8 +14,8 @@ Edges:
   OpenApiRepository --index.json--> ApiVersionIndex [Bottom->Top] [D L D]
   OpenApiRepository --org/repo/branch/spec--> OpenApiSpec [Bottom->Top] [D R D]
   OpenApiSpec --per version--> ApiSpecVersion [Bottom->Top] [D L D]
-  Page --exported--> SearchDocument [Bottom->Top] [D R D]
-  Repository --publishes--> OpenApiSpec [Bottom->Top] [D L D]
+  Page --exported--> SearchDocument [Bottom->Top] [D]
+  Repository --publishes--> OpenApiSpec [Bottom->Top] [D]
   SearchIndex --contains--> SearchDocument [Bottom->Top] [D L D]
 Ports:
   ApiDeclaration Bottom: edge1,edge0,edge2

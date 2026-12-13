@@ -146,7 +146,7 @@ public partial class VisualLanguageContractSystemsTests
 	{
 		var svg = MermaidRenderer.RenderSvg(FullSequence);
 		svg.Should().Contain("<g class=\"note\">");
-		svg.Should().Contain($"width=\"3\" height=\"", "the note carries the accent rail");
+		svg.Should().NotContain($"width=\"3\" height=\"", "the note is a plain tinted card, with no thick left bar");
 
 		var numbered = MermaidRenderer.RenderSvg("sequenceDiagram\n  autonumber\n  A->>B: hi");
 		numbered.Should().Contain("<g class=\"autonumber\">");

@@ -1,4 +1,4 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580.77576 650.4" width="580.77576" height="650.4" style="--bg:#FFFFFF;--fg:#27272A;--line:#546072;--accent:#3b82f6">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580.77576 650.4" width="580.77576" height="650.4" style="--bg:#FFFFFF;--fg:#27272A;--line:#546072;--accent:#3b82f6">
 <style>
   text { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
   .mono { font-family: ui-monospace, 'SF Mono', 'Cascadia Code', monospace; }
@@ -31,11 +31,11 @@
 </style>
 
 <path class="er-relationship" data-entity1="Product" data-entity2="VersioningSystem" data-cardinality1="zeromany" data-cardinality2="zeroone" data-identifying="true" data-label="versioning (defaults to id)" d="M252.29576000000003,343.2 L252.29576000000003,363.2 Q252.29576000000003,371.2 244.29576000000003,371.2 L115.28,371.2 Q107.28,371.2 107.28,379.2 L107.28,446.79999999999995" fill="none" stroke="var(--_line)" stroke-width="1.5" />
-<path class="er-relationship" data-entity1="Product" data-entity2="Repository" data-cardinality1="zeromany" data-cardinality2="zeroone" data-identifying="true" data-label="repository (defaults to id)" d="M282.29576000000003,343.2 L282.29576000000003,363.29999999999995 Q282.29576000000003,371.2 290.19576000000006,371.2 L290.19576000000006,371.2 Q298.09576000000004,371.2 298.09576000000004,379.1 L298.09576000000004,446.79999999999995" fill="none" stroke="var(--_line)" stroke-width="1.5" />
+<path class="er-relationship" data-entity1="Product" data-entity2="Repository" data-cardinality1="zeromany" data-cardinality2="zeroone" data-identifying="true" data-label="repository (defaults to id)" d="M282.29576000000003,343.2 L282.29576000000003,446.79999999999995" fill="none" stroke="var(--_line)" stroke-width="1.5" />
 <path class="er-relationship" data-entity1="Product" data-entity2="ProductFeatures" data-cardinality1="one" data-cardinality2="one" data-identifying="true" data-label="features" d="M312.29576000000003,343.2 L312.29576000000003,363.2 Q312.29576000000003,371.2 320.29576000000003,371.2 L453.53576000000004,371.2 Q461.53576000000004,371.2 461.53576000000004,379.2 L461.53576000000004,446.79999999999995" fill="none" stroke="var(--_line)" stroke-width="1.5" />
 <path class="er-relationship" data-entity1="LegacyUrlMapping" data-entity2="Product" data-cardinality1="zeromany" data-cardinality2="one" data-identifying="true" data-label="product" d="M282.29576000000003,203.6 L282.29576000000003,299.2" fill="none" stroke="var(--_line)" stroke-width="1.5" />
 <path class="er-relationship" data-entity1="LegacyPage" data-entity2="LegacyUrlMapping" data-cardinality1="zeromany" data-cardinality2="one" data-identifying="true" data-label="matched by base URL" d="M282.29576000000003,64 L282.29576000000003,159.6" fill="none" stroke="var(--_line)" stroke-width="1.5" />
-<path class="er-relationship" data-entity1="VersioningSystem" data-entity2="SemVersion" data-cardinality1="one" data-cardinality2="one" data-identifying="true" data-label="base" d="M78.18666666666667,490.79999999999995 L78.18666666666667,554.56 Q78.18666666666667,558.4 82.02666666666664,558.4 L82.02666666666664,558.4 Q85.86666666666663,558.4 85.86666666666663,562.24 L85.86666666666663,586.4" fill="none" stroke="var(--_line)" stroke-width="1.5" />
+<path class="er-relationship" data-entity1="VersioningSystem" data-entity2="SemVersion" data-cardinality1="one" data-cardinality2="one" data-identifying="true" data-label="base" d="M78.18666666666667,490.79999999999995 L78.18666666666667,586.4" fill="none" stroke="var(--_line)" stroke-width="1.5" />
 <path class="er-relationship" data-entity1="VersioningSystem" data-entity2="SemVersion" data-cardinality1="one" data-cardinality2="one" data-identifying="true" data-label="current" d="M136.37333333333333,490.79999999999995 L136.37333333333333,511.7441666666666 Q136.37333333333333,518.8 143.42916666666667,518.8 L143.42916666666667,518.8 Q150.48499999999999,518.8 150.48499999999999,525.8558333333333 L150.48499999999999,550.4 Q150.48499999999999,558.4 142.48499999999999,558.4 L136.6933333333333,558.4 Q128.6933333333333,558.4 128.6933333333333,566.4 L128.6933333333333,586.4" fill="none" stroke="var(--_line)" stroke-width="1.5" />
 <path class="er-relationship" data-entity1="QueryRule" data-entity2="SearchDocument" data-cardinality1="zeromany" data-cardinality2="zeromany" data-identifying="true" data-label="actions.ids = path" d="M477.33576,64 L477.33576000000005,159.6" fill="none" stroke="var(--_line)" stroke-width="1.5" />
 <g class="entity" data-id="Product" data-label="Product">
@@ -80,8 +80,8 @@
 <circle cx="107.28" cy="427.79999999999995" r="4.5" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" />
 <path d="M289.79576000000003,343.2 L282.29576000000003,356.2 L274.79576000000003,343.2" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
 <circle cx="282.29576000000003" cy="365.2" r="4.5" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" />
-<path d="M291.59576000000004,437.79999999999995 L304.59576000000004,437.79999999999995" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
-<circle cx="298.09576000000004" cy="427.79999999999995" r="4.5" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" />
+<path d="M275.79576000000003,437.79999999999995 L288.79576000000003,437.79999999999995" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
+<circle cx="282.29576000000003" cy="427.79999999999995" r="4.5" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" />
 <path d="M318.79576000000003,352.2 L305.79576000000003,352.2" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
 <path d="M318.79576000000003,357.2 L305.79576000000003,357.2" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
 <path d="M455.03576000000004,437.79999999999995 L468.03576000000004,437.79999999999995" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
@@ -96,8 +96,8 @@
 <path d="M275.79576000000003,145.6 L288.79576000000003,145.6" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
 <path d="M84.68666666666667,499.79999999999995 L71.68666666666667,499.79999999999995" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
 <path d="M84.68666666666667,504.79999999999995 L71.68666666666667,504.79999999999995" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
-<path d="M79.36666666666663,577.4 L92.36666666666663,577.4" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
-<path d="M79.36666666666663,572.4 L92.36666666666663,572.4" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
+<path d="M71.68666666666667,577.4 L84.68666666666667,577.4" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
+<path d="M71.68666666666667,572.4 L84.68666666666667,572.4" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
 <path d="M142.87333333333333,499.79999999999995 L129.87333333333333,499.79999999999995" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
 <path d="M142.87333333333333,504.79999999999995 L129.87333333333333,504.79999999999995" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
 <path d="M122.1933333333333,577.4 L135.1933333333333,577.4" fill="none" stroke="var(--_line)" stroke-width="1.5" stroke-linejoin="round" />
@@ -110,7 +110,7 @@
   <rect x="31.689999999999984" y="384.2" width="151.18000000000004" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="107.28" y="395" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">versioning (defaults to id)</text>
 </g>
 <g class="edge-label" data-label="repository (defaults to id)">
-  <rect x="223.18976000000004" y="384.2" width="149.812" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="298.1" y="395" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">repository (defaults to id)</text>
+  <rect x="207.38976000000002" y="384.2" width="149.812" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="282.3" y="395" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">repository (defaults to id)</text>
 </g>
 <g class="edge-label" data-label="features">
   <rect x="430.06376000000006" y="384.2" width="62.94399999999999" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="461.54" y="395" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">features</text>

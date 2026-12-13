@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Mermaider.Examples;
 using Mermaider.Layout;
 using Mermaider.Models;
@@ -23,45 +24,140 @@ namespace Mermaider.Tests.Snapshots.LayoutSkeleton;
 /// <para>
 /// The site compares any two labels row by row: agreement with mermaid.js (layers, order within a layer, order of sibling
 /// subgraphs), the visual lint count, and the number of corner turns in all routes. mermaid.js references for the corpus
-/// are rendered once with the repo's <c>mmdc</c> install and cached in the gitignored <c>Snapshots/Reference/mermaidjs</c>.
+/// are rendered with the repo's <c>mmdc</c> install and cached in the gitignored <c>Snapshots/Reference/mermaidjs</c>; delete the cache
+/// after updating mermaid-cli. The committed <c>.mjs.ir.txt</c> files are not used here, because a newer mermaid.js can place the same diagram differently.
 /// Without <c>SCOREBOARD_OUT</c> the test does nothing.
 /// </para>
 /// </summary>
-public class LayoutScoreboard
+public partial class LayoutScoreboard
 {
 	private static string Here([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
 
-	private static readonly string IrDir = Path.Combine(Here(), "Reference");
 	private static readonly string MjsDir = Path.Combine(Here(), "..", "Reference", "mermaidjs");
 	private static readonly string CorpusDir = Path.Combine(Here(), "Corpus");
 	private static readonly string SiteTemplate = Path.Combine(Here(), "Scoreboard", "index.html");
 
+	[GeneratedRegex(@"^\s*(flowchart|graph)\b", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+	private static partial Regex FlowchartHeader();
+
 	private sealed record Case(string Slug, string Kind, string Source);
 
-	private sealed record Row(string Slug, string Kind, double? Layer, double? Order, double? Subgraphs, int Lint, int Turns, int Edges, string? Error);
+	private sealed record Row(
+		string Slug,
+		string Kind,
+		double? Layer,
+		double? Order,
+		double? Subgraphs,
+		int Lint,
+		int Turns,
+		int TurnsMjs,
+		int Edges,
+		string? Error,
+		int Ports = 0,
+		int PortMiss = 0,
+		int Overlaps = 0,
+		int ShortEnds = 0,
+		int EarlyCross = 0,
+		int Crossings = 0,
+		int? DrawnTurns = null,
+		int? DrawnCrossings = null,
+		int? DrawnOverlaps = null,
+		int? MjsDrawnTurns = null,
+		int? MjsCrossings = null,
+		int? MjsOverlaps = null
+	);
 
 	private static IEnumerable<Case> Corpus()
 	{
-		foreach (var slug in Directory
-			.EnumerateFiles(IrDir, "*.mjs.ir.txt")
-			.Select(p => Path.GetFileName(p)[..^".mjs.ir.txt".Length])
-			.Order(StringComparer.Ordinal))
-		{
-			var ex = DiagramExamples.All.SingleOrDefault(e => e.Slug == slug && e.Category == DiagramCategory.Flowchart);
-			if (ex is not null)
-				yield return new Case(slug, "gallery", ex.Source);
-		}
+		foreach (var ex in DiagramExamples.All.Where(e => e.Category == DiagramCategory.Flowchart).OrderBy(e => e.Slug, StringComparer.Ordinal))
+			yield return new Case(ex.Slug, "gallery", ex.Source);
+
+		foreach (var ex in DiagramExamples
+			.All
+			.Where(e => e.Category == DiagramCategory.RealWorld && FlowchartHeader().IsMatch(e.Source))
+			.OrderBy(e => e.Slug, StringComparer.Ordinal))
+			yield return new Case(ex.Slug, "realworld", ex.Source);
+
+		foreach (var ex in DiagramExamples.All.Where(e => e.Category == DiagramCategory.State).OrderBy(e => e.Slug, StringComparer.Ordinal))
+			yield return new Case(ex.Slug, "state", ex.Source);
+
+		foreach (var ex in DiagramExamples.All.Where(e => e.Category == DiagramCategory.Class).OrderBy(e => e.Slug, StringComparer.Ordinal))
+			yield return new Case(ex.Slug, "class", ex.Source);
+
+		foreach (var ex in DiagramExamples.All.Where(e => e.Category == DiagramCategory.Er).OrderBy(e => e.Slug, StringComparer.Ordinal))
+			yield return new Case(ex.Slug, "er", ex.Source);
 
 		foreach (var file in Directory.EnumerateFiles(CorpusDir, "*.mmd").Order(StringComparer.Ordinal))
 			yield return new Case(Path.GetFileNameWithoutExtension(file), "corpus", File.ReadAllText(file));
 	}
 
-	private static (MermaidGraph Graph, PositionedGraph Positioned) Layout(string source)
+	// What one diagram contributes to the board: its drawing as a graph (so every kind is linted and counted the same way),
+	// and the layer/order skeletons wherever the kind has them.
+	private sealed record Laid(PositionedGraph Positioned, Direction Direction, LayoutSkeleton? Mine, Func<string, LayoutSkeleton?> MjsOf);
+
+	private static Laid Layout(Case c)
 	{
-		var (cleaned, _) = DiagramPreprocessor.Process(source);
-		var graph = FlowchartParser.Parse(MermaidRenderer.PreprocessLines(cleaned));
-		return (graph, LightweightLayoutEngine.Layout(graph));
+		var (cleaned, _) = DiagramPreprocessor.Process(c.Source);
+		var lines = MermaidRenderer.PreprocessLines(cleaned);
+		switch (c.Kind)
+		{
+			case "class":
+				{
+					var diagram = ClassParser.Parse(lines);
+					var laid = LightweightClassLayoutEngine.Layout(diagram);
+					var nodes = laid.Classes.Select(n => Node(n.Id, n.Label, n.X, n.Y, n.Width, n.Height)).ToList();
+					var edges = laid.Relationships.Select(r => Edge(r.From, r.To, r.Label, r.Points, r.LabelPosition)).ToList();
+					return new Laid(Graph(laid.Width, laid.Height, nodes, edges), diagram.Direction ?? Direction.TD, null, _ => null);
+				}
+			case "er":
+				{
+					var diagram = ErParser.Parse(lines);
+					var laid = LightweightErLayoutEngine.Layout(diagram);
+					var nodes = laid.Entities.Select(n => Node(n.Id, n.Label, n.X, n.Y, n.Width, n.Height)).ToList();
+					var edges = laid.Relationships.Select(r => Edge(r.Entity1, r.Entity2, r.Label, r.Points, r.LabelPosition)).ToList();
+					return new Laid(
+						Graph(laid.Width, laid.Height, nodes, edges),
+						diagram.Direction ?? Direction.TD,
+						MermaiderSkeletonExtractor.Extract(laid),
+						svg => MermaidJsSkeletonExtractor.Extract(svg, c.Source)
+					);
+				}
+			default:
+				{
+					var graph = c.Kind == "state" ? StateParser.Parse(lines) : FlowchartParser.Parse(lines);
+					var positioned = LightweightLayoutEngine.Layout(graph);
+					return new Laid(
+						positioned,
+						graph.Direction,
+						MermaiderGraphSkeletonExtractor.Extract(graph, positioned),
+						// always extracted from a fresh mermaid.js render: the committed IR files come from whichever mermaid.js was installed
+						// when they were generated, and a newer dagre can place the same diagram differently
+						svg => c.Kind == "state"
+							? MermaidJsStateSkeletonExtractor.Extract(svg, c.Source)
+							: MermaidJsFlowchartSkeletonExtractor.Extract(svg, c.Source)
+					);
+				}
+		}
 	}
+
+	private static PositionedNode Node(string id, string label, double x, double y, double w, double h) =>
+		new() { Id = id, Label = label, Shape = NodeShape.Rectangle, X = x, Y = y, Width = w, Height = h, };
+
+	private static PositionedEdge Edge(string from, string to, string? label, IReadOnlyList<Point> points, Point? labelAt) =>
+		new()
+		{
+			Source = from,
+			Target = to,
+			Label = string.IsNullOrEmpty(label) ? null : label,
+			Style = EdgeStyle.Solid,
+			HasArrowStart = false,
+			HasArrowEnd = true,
+			Points = points,
+			LabelPosition = labelAt,
+		};
+
+	private static PositionedGraph Graph(double width, double height, List<PositionedNode> nodes, List<PositionedEdge> edges) =>
+		new() { Width = width, Height = height, Nodes = nodes, Edges = edges, Groups = [], };
 
 	// Number of corner turns over all routes, after dropping repeated and collinear points.
 	private static int Turns(PositionedGraph g)
@@ -144,35 +240,66 @@ public class LayoutScoreboard
 		{
 			try
 			{
-				var (graph, positioned) = Layout(c.Source);
-				var mine = MermaiderGraphSkeletonExtractor.Extract(graph, positioned);
+				var laid = Layout(c);
+				var positioned = laid.Positioned;
 				var mjsSvg = await MjsSvg(c);
-				var irPath = Path.Combine(IrDir, $"{c.Slug}.mjs.ir.txt");
-				var mjs = c.Kind == "gallery" && File.Exists(irPath)
-					? LayoutSkeleton.Parse(await File.ReadAllTextAsync(irPath))
-					: MermaidJsFlowchartSkeletonExtractor.Extract(mjsSvg, c.Source);
+				var mine = laid.Mine;
+				var mjs = laid.MjsOf(mjsSvg);
 
 				await File.WriteAllTextAsync(Path.Combine(runDir, $"{c.Slug}.svg"), MermaidRenderer.RenderSvg(c.Source));
 				await File.WriteAllTextAsync(Path.Combine(outDir, "mjs", $"{c.Slug}.svg"), mjsSvg);
 				await File.WriteAllTextAsync(Path.Combine(outDir, "sources", $"{c.Slug}.mmd"), c.Source);
 
+				var lint = VisualLint.Run(positioned, laid.Direction);
+				await File.WriteAllLinesAsync(Path.Combine(runDir, $"{c.Slug}.lint.txt"), lint.Select(v => v.ToString()));
+				await File.WriteAllLinesAsync(
+					Path.Combine(runDir, $"{c.Slug}.routes.txt"),
+					positioned.Edges.Select(
+						e => $"{e.Source}->{e.Target}: " + string.Join(
+							" ",
+							e.Points.Select(q => string.Create(CultureInfo.InvariantCulture, $"({q.X:0.#},{q.Y:0.#})"))
+						)
+					)
+				);
+				var ports = PortMetric.Measure(positioned);
+				var routeQuality = RouteMetric.Measure(positioned);
+				await File.WriteAllLinesAsync(Path.Combine(runDir, $"{c.Slug}.quality.txt"), RouteMetric.Describe(positioned));
+				await File.WriteAllLinesAsync(Path.Combine(runDir, $"{c.Slug}.ports.txt"), PortMetric.Describe(positioned));
+				var drawn = DrawnLines.Ours(positioned);
+				var theirs = DrawnLines.FromSvg(mjsSvg);
+				// only comparable when mermaid.js drew (all but one of) the same number of lines
+				var sameLines = Math.Abs(theirs.Lines - drawn.Lines) <= 1;
+				var compared = mine is not null && mjs is not null;
 				rows.Add(
 					new Row(
 						c.Slug,
 						c.Kind,
-						SkeletonComparer.LayerAgreement(mjs, mine),
-						SkeletonComparer.MirrorToleratedOrderAgreement(mjs, mine),
-						SubgraphOrder(mjs, mine),
-						VisualLint.Run(positioned, graph.Direction).Count,
+						compared ? SkeletonComparer.LayerAgreement(mjs!, mine!) : null,
+						compared ? SkeletonComparer.MirrorToleratedOrderAgreement(mjs!, mine!) : null,
+						compared ? SubgraphOrder(mjs!, mine!) : null,
+						lint.Count,
 						Turns(positioned),
+						mjs?.Edges.Sum(e => Math.Max(0, e.RouteSig.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - 1)) ?? 0,
 						positioned.Edges.Count,
-						null
+						null,
+						ports.Ports,
+						ports.Misses,
+						routeQuality.Overlaps,
+						routeQuality.ShortEnds,
+						routeQuality.EarlyCrossings,
+						routeQuality.Crossings,
+						drawn.Turns,
+						drawn.Crossings,
+						drawn.Overlaps,
+						sameLines ? theirs.Turns : null,
+						sameLines ? theirs.Crossings : null,
+						sameLines ? theirs.Overlaps : null
 					)
 				);
 			}
 			catch (Exception ex)
 			{
-				rows.Add(new Row(c.Slug, c.Kind, null, null, null, 0, 0, 0, ex.Message));
+				rows.Add(new Row(c.Slug, c.Kind, null, null, null, 0, 0, 0, 0, ex.Message));
 			}
 		}
 

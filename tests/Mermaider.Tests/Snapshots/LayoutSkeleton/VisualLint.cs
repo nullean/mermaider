@@ -56,7 +56,9 @@ internal static class VisualLint
 			foreach (var gr in gs)
 			{
 				var titleW = Math.Min(gr.Width, 20 + (gr.Label.Length * 7.8));
-				titles.Add((gr.Id, Tr(gr.X, gr.Y, gr.X + titleW, gr.Y + 28), Tr(gr.X, gr.Y, gr.X + gr.Width, gr.Y + gr.Height)));
+				// where the renderer puts it: at the left, or at the right when a line comes through the left
+				var left = SvgRenderer.TitleLeft(gr, g.Edges);
+				titles.Add((gr.Id, Tr(left, gr.Y, left + titleW, gr.Y + 28), Tr(gr.X, gr.Y, gr.X + gr.Width, gr.Y + gr.Height)));
 				Groups(gr.Children);
 			}
 		}

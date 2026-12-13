@@ -42,6 +42,7 @@
   .kind { color: var(--muted); font-size: 12px; margin-left: 6px; }
   tr.detail td { padding: 0; background: var(--bg); }
   .panes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 12px; }
+  .panes.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pane { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; min-width: 0; }
   .pane h3 { margin: 0 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 500; }
   .pane .scroll { overflow: auto; max-height: 78vh; background: #fff; border-radius: 4px; }
@@ -55,19 +56,20 @@
 <body>
 <main>
   <h1>Layout scoreboard</h1>
-  <p class="sub">Agreement with mermaid.js and route quality, per diagram. Compare any two runs; click a row to see mermaid.js beside both.</p>
+  <p class="sub">Mermaider as it is built now, against mermaid.js, per diagram. Click a row to see both drawings. Turns, crossings and overlaps are measured the same way on both.</p>
   <div class="bar">
-    <label for="a">Before</label><select id="a"></select>
-    <label for="b">After</label><select id="b"></select>
+    <label for="mode">Compare</label>
+    <select id="mode"><option value="mjs">Mermaider vs mermaid.js</option><option value="runs">two Mermaider builds</option></select>
+    <span id="runpick" hidden><label for="a">Before</label> <select id="a"></select> <label for="b">After</label> <select id="b"></select></span>
     <label for="kind">Show</label>
-    <select id="kind"><option value="all">all diagrams</option><option value="corpus">compound corpus</option><option value="gallery">gallery</option><option value="changed">changed only</option></select>
+    <select id="kind"><option value="all">all diagrams</option><option value="corpus">compound corpus</option><option value="gallery">gallery</option><option value="state">state diagrams</option><option value="realworld">real world</option><option value="class">class</option><option value="er">ER</option><option value="changed">changed only</option></select>
   </div>
   <div class="cards" id="cards"></div>
   <table>
     <thead><tr id="head"></tr></thead>
     <tbody id="body"></tbody>
   </table>
-  <p class="sub" style="margin-top:16px">Layers, order and subgraph order: higher is better. Lint and corner turns: lower is better. Subgraph order is the share of sibling subgraph pairs that stack the way mermaid.js stacks them.</p>
+  <p class="sub" style="margin-top:16px">In the mermaid.js view a diagram is "better" or "worse" on crossings, overlaps and turns only; a dash means mermaid.js drew a different set of lines. Layers, order and subgraph order: higher is better. Lint and corner turns: lower is better. Subgraph order is the share of sibling subgraph pairs that stack the way mermaid.js stacks them.</p>
 </main>
 <script src="data.js"></script>
 <script>
@@ -80,17 +82,43 @@
     { key: 'order', name: 'Order', pct: true, up: true },
     { key: 'subgraphs', name: 'Subgraphs', pct: true, up: true },
     { key: 'lint', name: 'Lint', pct: false, up: false },
-    { key: 'turns', name: 'Turns', pct: false, up: false }
+    { key: 'turns', name: 'Turns', pct: false, up: false },
+    { key: 'portMiss', name: 'Off-slot ports', pct: false, up: false },
+    { key: 'overlaps', name: 'Overlaps', pct: false, up: false },
+    { key: 'shortEnds', name: 'Short ends', pct: false, up: false },
+    { key: 'earlyCross', name: 'Early crossings', pct: false, up: false },
+    { key: 'crossings', name: 'All crossings', pct: false, up: false }
   ];
-  var sortKey = 'verdict', sortDir = -1, open = {};
+  // against mermaid.js: the same three measures on both drawings, then what can only be read off our own
+  var mjsMetrics = [
+    { key: 'drawnCrossings', mjs: 'mjsCrossings', name: 'Crossings', up: false },
+    { key: 'drawnOverlaps', mjs: 'mjsOverlaps', name: 'Overlaps', up: false },
+    { key: 'drawnTurns', mjs: 'mjsDrawnTurns', name: 'Turns', up: false },
+    { key: 'portMiss', name: 'Off-slot ports', up: false, own: true },
+    { key: 'shortEnds', name: 'Short ends', up: false, own: true },
+    { key: 'earlyCross', name: 'Early crossings', up: false, own: true },
+    { key: 'lint', name: 'Lint', up: false, own: true }
+  ];
+  var runMetrics = metrics;
+  var sortKey = 'verdict', sortDir = 1, open = {};
   var $ = function (id) { return document.getElementById(id); };
-  var selA = $('a'), selB = $('b'), selKind = $('kind');
+  var selA = $('a'), selB = $('b'), selKind = $('kind'), selMode = $('mode');
 
   runs.forEach(function (r) {
     [selA, selB].forEach(function (s) { var o = document.createElement('option'); o.value = o.textContent = r.label; s.appendChild(o); });
   });
-  if (runs.length) { selA.value = runs[0].label; selB.value = runs[runs.length - 1].label; }
-  [selA, selB, selKind].forEach(function (s) { s.addEventListener('change', render); });
+  if (runs.length) {
+    // side B is the latest run; side A is the earliest run that covers the most of the same diagrams, so every kind has something to compare against
+    var last = runs[runs.length - 1], lastSlugs = {};
+    last.rows.forEach(function (r) { lastSlugs[r.Slug] = 1; });
+    var best = runs[0], bestN = -1;
+    runs.forEach(function (r) {
+      var n = r.rows.filter(function (x) { return lastSlugs[x.Slug]; }).length;
+      if (n > bestN) { best = r; bestN = n; }
+    });
+    selA.value = best.label; selB.value = last.label;
+  }
+  [selA, selB, selKind, selMode].forEach(function (s) { s.addEventListener('change', render); });
 
   function fmt(m, v) { return v == null ? '–' : (m.pct ? Math.round(v * 100) + '%' : String(v)); }
   function delta(m, a, b) {
@@ -103,6 +131,16 @@
     return g && r ? 0.5 * (g - r) : (g ? 2 : (r ? -2 : 0));
   }
   function cls(d) { return d > 0 ? 'good' : d < 0 ? 'bad' : 'flat'; }
+
+  function againstMjs() {
+    var B = runs[runs.length - 1]; if (!B) return [];
+    return B.rows.map(function (b) {
+      var a = {};
+      mjsMetrics.forEach(function (m) { if (!m.own) a[cap(m.key)] = b[cap(m.mjs)]; });
+      var ds = mjsMetrics.map(function (m) { return m.own ? 0 : delta(m, a[cap(m.key)], b[cap(m.key)]); });
+      return { slug: b.Slug, kind: b.Kind, a: a, b: b, ds: ds, v: verdict(ds), error: b.Error };
+    });
+  }
 
   function pair() {
     var A = byLabel[selA.value], B = byLabel[selB.value]; if (!A || !B) return [];
@@ -122,7 +160,10 @@
   function sum(rows, side, m) { return rows.reduce(function (p, r) { return p + (r[side][cap(m.key)] || 0); }, 0); }
 
   function render() {
-    var all = pair();
+    var vsMjs = selMode.value === 'mjs';
+    $('runpick').hidden = vsMjs;
+    metrics = vsMjs ? mjsMetrics : runMetrics;
+    var all = vsMjs ? againstMjs() : pair();
     var kind = selKind.value;
     var rows = all.filter(function (r) { return kind === 'all' || (kind === 'changed' ? r.v !== 0 : r.kind === kind); });
 
@@ -130,6 +171,13 @@
     var better = rows.filter(function (r) { return r.v > 0; }).length, worse = rows.filter(function (r) { return r.v < 0; }).length, mixed = rows.filter(function (r) { return r.v === 0 && r.ds.some(function (d) { return d !== 0; }); }).length;
     addCard('Diagrams', String(rows.length), better + ' better · ' + worse + ' worse · ' + mixed + ' mixed', worse ? 'bad' : better ? 'good' : 'flat');
     metrics.forEach(function (m) {
+      if (vsMjs) {
+        if (m.own) { addCard(m.name + ' (ours)', String(sum(rows, 'b', m)), '&nbsp;', 'flat'); return; }
+        var both = rows.filter(function (r) { return r.a[cap(m.key)] != null; });
+        var mine = sum(both, 'b', m), theirs = sum(both, 'a', m);
+        addCard(m.name, String(mine), 'mermaid.js ' + theirs + ' · ' + both.length + ' diagrams', cls(theirs - mine));
+        return;
+      }
       if (m.pct) {
         var a = mean(rows, 'a', m), b = mean(rows, 'b', m); if (a == null || b == null) return;
         addCard('Mean ' + m.name.toLowerCase(), Math.round(b * 100) + '%', (b >= a ? '+' : '') + ((b - a) * 100).toFixed(1) + ' pts vs ' + Math.round(a * 100) + '%', cls(Math.abs(b - a) < 0.0005 ? 0 : (b - a)));
@@ -157,14 +205,20 @@
       var cells = '<td>' + esc(r.slug) + '<span class="kind">' + r.kind + '</span></td><td><span class="pill ' + v[1] + '">' + v[0] + '</span></td>';
       metrics.forEach(function (m, i) {
         var av = r.a[cap(m.key)], bv = r.b[cap(m.key)];
-        cells += '<td class="' + cls(r.ds[i]) + '">' + (av === bv ? fmt(m, bv) : fmt(m, av) + ' → ' + fmt(m, bv)) + '</td>';
+        var text = vsMjs
+          ? (m.own || av == null ? fmt(m, m.own ? bv : null) : fmt(m, bv) + ' <span class="kind">mjs ' + fmt(m, av) + '</span>')
+          : (av === bv ? fmt(m, bv) : fmt(m, av) + ' → ' + fmt(m, bv));
+        cells += '<td class="' + cls(r.ds[i]) + '">' + text + '</td>';
       });
       tr.innerHTML = cells; tr.addEventListener('click', function () { open[r.slug] = !open[r.slug]; render(); });
       body.appendChild(tr);
       if (open[r.slug]) {
         var d = document.createElement('tr'); d.className = 'detail';
         var td = document.createElement('td'); td.colSpan = 2 + metrics.length;
-        td.innerHTML = '<div class="panes">' + pane('mermaid.js', 'mjs/' + r.slug + '.svg') + pane(selA.value, 'runs/' + selA.value + '/' + r.slug + '.svg') + pane(selB.value, 'runs/' + selB.value + '/' + r.slug + '.svg') + '</div>' +
+        var mjsPane = pane('mermaid.js', 'mjs/' + r.slug + '.svg');
+        td.innerHTML = (vsMjs
+          ? '<div class="panes two">' + mjsPane + pane('Mermaider', 'runs/' + runs[runs.length - 1].label + '/' + r.slug + '.svg') + '</div>'
+          : '<div class="panes">' + mjsPane + pane(selA.value, 'runs/' + selA.value + '/' + r.slug + '.svg') + pane(selB.value, 'runs/' + selB.value + '/' + r.slug + '.svg') + '</div>') +
           '<div class="links"><a href="sources/' + r.slug + '.mmd">diagram source</a> · click a picture to zoom to full size</div>';
         d.appendChild(td); body.appendChild(d);
         td.querySelectorAll('.pane').forEach(function (p) { p.addEventListener('click', function (e) { e.stopPropagation(); p.classList.toggle('zoomed'); }); });
@@ -173,7 +227,7 @@
   }
   function pane(title, src) { return '<div class="pane"><h3>' + esc(title) + '</h3><div class="scroll"><img loading="lazy" src="' + src + '" alt="' + esc(title) + '"></div></div>'; }
   function addCard(k, v, d, c) { var el = document.createElement('div'); el.className = 'card'; el.innerHTML = '<div class="k">' + k + '</div><div class="v">' + v + '</div><div class="d ' + c + '">' + d + '</div>'; $('cards').appendChild(el); }
-  function addTh(text, key) { var th = document.createElement('th'); th.textContent = text + (sortKey === key ? (sortDir > 0 ? ' ▲' : ' ▼') : ''); th.addEventListener('click', function () { if (sortKey === key) sortDir = -sortDir; else { sortKey = key; sortDir = -1; } render(); }); $('head').appendChild(th); }
+  function addTh(text, key) { var th = document.createElement('th'); th.textContent = text + (sortKey === key ? (sortDir > 0 ? ' ▲' : ' ▼') : ''); th.addEventListener('click', function () { if (sortKey === key) sortDir = -sortDir; else { sortKey = key; sortDir = key === 'verdict' ? 1 : -1; } render(); }); $('head').appendChild(th); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   render();
 })();
