@@ -146,7 +146,7 @@ public partial class ErEdgeCrossingTests
 		while (i < tokens.Count)
 		{
 			var tok = tokens[i].Value;
-			if (tok is "M" or "L" or "Q" or "C" or "S")
+			if (tok is "M" or "L" or "Q" or "C" or "S" or "A")
 			{
 				cmd = tok[0];
 				i++;
@@ -171,6 +171,15 @@ public partial class ErEdgeCrossingTests
 						}
 						cur = p1;
 						i += 2;
+						break;
+					}
+				// a bridge over another line: its chord lies on the run, which is what these checks follow
+				case 'A':
+					{
+						var end = (double.Parse(tokens[i + 5].Value), double.Parse(tokens[i + 6].Value));
+						pts.Add(end);
+						cur = end;
+						i += 7;
 						break;
 					}
 				case 'C':
@@ -202,7 +211,7 @@ public partial class ErEdgeCrossingTests
 		return pts;
 	}
 
-	[GeneratedRegex(@"[MLQCS]|[0-9.-]+", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+	[GeneratedRegex(@"[MLQCSA]|[0-9.-]+", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
 	private static partial Regex PathTokenRe();
 
 	[GeneratedRegex(@"<path[^>]*data-entity1=""([^""]+)""[^>]*data-entity2=""([^""]+)""[^>]*d=""([^""]+)""", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
