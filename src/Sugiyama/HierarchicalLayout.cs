@@ -330,7 +330,11 @@ public static class HierarchicalLayout
 		bool TitleBelongsAtEnd(GroupRect g, double width)
 		{
 			var drops = DropsInto(g);
-			return drops.Any(d => d.X < g.X + width + 8) && !drops.Any(d => d.X > g.X + g.W - width - 8);
+			// several lines into one box spread along its side, a quarter of its width either way
+			double Spread((double X, bool Straight) d) =>
+				drops.Count(o => o.X == d.X) > 1 ? root.Nodes.Values.Where(n => Math.Abs(n.X + (n.W / 2) - d.X) < 0.5).Max(n => n.W) / 4 : 0;
+
+			return drops.Any(d => d.X - Spread(d) < g.X + width + 8) && !drops.Any(d => d.X + Spread(d) > g.X + g.W - width - 8);
 		}
 
 		void Flatten(GroupRect g)
