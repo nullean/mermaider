@@ -398,8 +398,9 @@ public partial class ErGeometryTests
 			var e2 = m.Groups[2].Value;
 			if (e1 == e2)
 				continue;
+			// a bridge's "A r,r 0 0 s " is not a point of the line: drop it, leaving the arc's end
 			var pts = NumericPairPattern()
-				.Matches(m.Groups[4].Value)
+				.Matches(System.Text.RegularExpressions.Regex.Replace(m.Groups[4].Value, "A[0-9.]+,[0-9.]+ 0 0 [01] ", "L"))
 				.Select(
 					p => new Pt(
 						double.Parse(p.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture),
