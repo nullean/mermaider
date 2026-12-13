@@ -272,6 +272,43 @@ public class EdgeRoutingTests
 		plain.Should().NotContain(" A5,5 0 0 ");
 	}
 
+	// An ER relationship between two entities that share a column runs straight, and a label on a long run sits near its middle.
+	[Test]
+	public void ER_relationships_run_straight_with_their_labels_mid_line()
+	{
+		var (cleaned, _) = DiagramPreprocessor.Process(
+			"""
+			erDiagram
+			    Repository ||--o{ OpenApiSpec : "publishes, per branch"
+			    OpenApiRepository ||--o{ OpenApiSpec : "org/repo/branch/spec"
+			    OpenApiRepository ||--|| ApiVersionIndex : "index.json"
+			    ApiDeclaration }o--|| OpenApiSpec : "repository + spec"
+			    ApiDeclaration }o--|| Product : "product"
+			    ApiDeclaration ||--o{ ApiSpecVersion : "renders"
+			    ApiVersionIndex ||--o{ ApiSpecVersion : "org/repo, spec, moniker"
+			    ApiSpecVersion ||--o{ ApiTagGroup : "x-tagGroups"
+			    ApiTagGroup ||--o{ ApiTag : "tags"
+			    ApiTag ||--o{ ApiEndpoint : "endpoints"
+			    ApiEndpoint ||--|{ ApiOperation : "operations"
+			    ApiSpecVersion ||--o{ ApiSchema : "components"
+			    ApiSupplementalDoc }o--o| ApiOperation : "op-{operationId}"
+			    ApiSupplementalDoc }o--o| ApiTag : "tag-{slug}"
+			    ApiDeclaration ||--o{ ApiSupplementalDoc : "api/{key}/"
+			    ApiOperation ||--o| DocumentationDocument : "search export"
+			"""
+		);
+		var relationships = LightweightErLayoutEngine.Layout(ErParser.Parse(MermaidRenderer.PreprocessLines(cleaned))).Relationships;
+
+		var declared = relationships.Single(r => r.Entity1 == "ApiDeclaration" && r.Entity2 == "ApiSupplementalDoc");
+		declared.Points.Select(p => Math.Round(p.X)).Distinct().Should().ContainSingle();
+
+		var operation = relationships.Single(r => r.Label == "op-{operationId}");
+		operation.Points.Count.Should().Be(4);
+		var ys = operation.Points.Select(p => p.Y).ToList();
+		var label = operation.LabelPosition!.Value.Y;
+		label.Should().BeInRange(ys.Min() + ((ys.Max() - ys.Min()) / 4), ys.Max() - ((ys.Max() - ys.Min()) / 4));
+	}
+
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
 	[Test]
 	public void Edges_arriving_on_one_side_do_not_share_a_port()

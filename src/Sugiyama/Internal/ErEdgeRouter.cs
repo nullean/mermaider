@@ -246,6 +246,8 @@ internal static class ErEdgeRouter
 			return false;
 		}
 
+		bool LabelClearOf(int idx, List<LayoutPoint> own, LayoutPoint at) => LabelClear(idx, at) && OnPath(own, at);
+
 		bool LabelClear(int idx, LayoutPoint at)
 		{
 			var (w, h) = LabelSize(idx);
@@ -315,6 +317,9 @@ internal static class ErEdgeRouter
 
 			bool Fits(int node, LayoutPoint port, double x)
 			{
+				// a port that stays where it is needs no room it does not already have
+				if (Math.Abs(port.X - x) < 0.5)
+					return true;
 				if (x < g.X[node] + CornerInset || x > g.X[node] + g.NodeWidths[node] - CornerInset)
 					return false;
 				for (var o = 0; o < routes.Count; o++)
@@ -344,10 +349,15 @@ internal static class ErEdgeRouter
 					merges = o != ri && (Merges(moved, routes[o].Points, Shares(ri, o)) || HitsLabel(o, moved));
 				if (merges)
 					continue;
-				var label = r.LabelPosition;
-				LayoutPoint? newLabel = label is { } lp ? new LayoutPoint(xt, lp.Y) : null;
-				if (newLabel is { } nl && !LabelClear(ri, nl))
-					continue;
+				LayoutPoint? newLabel = null;
+				if (r.LabelPosition is { } lp)
+				{
+					var kept = new LayoutPoint(xt, lp.Y);
+					newLabel = LabelClear(ri, kept) ? kept : LabelSpot(ri, moved);
+					if (newLabel is null)
+						continue;
+				}
+
 				r.ReplacePoints(moved);
 				if (newLabel is { } set)
 					r.SetLabelPosition(set);
@@ -402,14 +412,19 @@ internal static class ErEdgeRouter
 							pts[i].Y,
 							pts[i + 1].Y
 						) + 1;
-						if (labelMoves && !LabelClear(ri, new LayoutPoint(xt, label!.Value.Y)))
-							continue;
-						// a label that stays put must still sit on its line
-						if (!labelMoves && label is { } stays && !OnPath(moved, stays))
-							continue;
+						LayoutPoint? at = null;
+						if (label is { } old)
+						{
+							// the label follows its run, or stays where it is, when that spot is clear and on the line; else another spot on the line
+							var kept = labelMoves ? new LayoutPoint(xt, old.Y) : old;
+							at = OnPath(moved, kept) && (!labelMoves || LabelClear(ri, kept)) ? kept : LabelSpot(ri, moved);
+							if (at is null)
+								continue;
+						}
+
 						r.ReplacePoints(moved);
-						if (label is { } keep)
-							r.SetLabelPosition(labelMoves ? new LayoutPoint(xt, keep.Y) : keep);
+						if (at is { } spot)
+							r.SetLabelPosition(spot);
 						done = changed = true;
 						break;
 					}
@@ -432,6 +447,47 @@ internal static class ErEdgeRouter
 			}
 
 			return false;
+		}
+
+		// a label near one end of a very long upright run goes back to its middle
+		for (var ri = 0; ri < routes.Count; ri++)
+		{
+			if (routes[ri].LabelPosition is not { } label)
+				continue;
+			var (top, length) = LongestUpright(routes[ri].Points);
+			if (length < 160 || (Math.Abs(label.X - top.X) < 1 && Math.Abs(label.Y - (top.Y + (length / 2))) < length / 4))
+				continue;
+			if (LabelSpot(ri, routes[ri].Points) is { } spot)
+				routes[ri].SetLabelPosition(spot);
+		}
+
+		static (LayoutPoint Top, double Length) LongestUpright(List<LayoutPoint> pts)
+		{
+			(LayoutPoint Top, double Length) best = (default, 0);
+			for (var k = 0; k + 1 < pts.Count; k++)
+			{
+				var length = Math.Abs(pts[k + 1].Y - pts[k].Y);
+				if (Math.Abs(pts[k].X - pts[k + 1].X) < 0.01 && length > best.Length)
+					best = (pts[k].Y < pts[k + 1].Y ? pts[k] : pts[k + 1], length);
+			}
+
+			return best;
+		}
+
+		// the clearest place for a label near the middle of the longest upright run
+		LayoutPoint? LabelSpot(int idx, List<LayoutPoint> pts)
+		{
+			var (top, length) = LongestUpright(pts);
+			if (length < LabelSize(idx).H + 16)
+				return null;
+			foreach (var f in new[] { 0.5, 0.4, 0.6, 0.3, 0.7 })
+			{
+				var at = new LayoutPoint(top.X, top.Y + (length * f));
+				if (LabelClearOf(idx, pts, at))
+					return at;
+			}
+
+			return null;
 		}
 
 		int Crossings(int idx, List<LayoutPoint> pts)
