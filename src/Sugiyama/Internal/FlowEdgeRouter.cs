@@ -737,6 +737,7 @@ internal static class FlowEdgeRouter
 			}
 		}
 
+		CentreStraight();
 		Untangle();
 		SlideRuns();
 		FlattenEnds();
@@ -936,6 +937,45 @@ internal static class FlowEdgeRouter
 					polylines[p.Edge.Index] = forward;
 					if (!Sound(p, original, forward))
 						polylines[p.Edge.Index] = original;
+				}
+			}
+		}
+
+		// A straight line that has both its sides to itself (another line moved to the side of the box) runs from middle to middle.
+		void CentreStraight()
+		{
+			foreach (var p in plans.Where(p => p.Fixed is null).OrderBy(p => p.Edge.Index))
+			{
+				var pts = polylines[p.Edge.Index];
+				var alongX = p.SSide is 1 or 3;
+				if (pts.Count < 2 || (alongX ? p.TSide is not (1 or 3) : p.TSide is not (0 or 2)) || p.S.Id.StartsWith('\u0002') || p.T.Id.StartsWith('\u0002'))
+					continue;
+				var at = alongX ? pts[0].X : pts[0].Y;
+				if (pts.Any(q => Math.Abs((alongX ? q.X : q.Y) - at) >= 0.5))
+					continue;
+				if (
+					plans.Count(q => (q.S.Id == p.S.Id && q.SSide == p.SSide) || (q.T.Id == p.S.Id && q.TSide == p.SSide)) != 1 || plans.Count(
+						q => (q.S.Id == p.T.Id && q.SSide == p.TSide) || (q.T.Id == p.T.Id && q.TSide == p.TSide)
+					) != 1
+				)
+					continue;
+				var source = alongX ? p.S.Cx : p.S.Cy;
+				var target = alongX ? p.T.Cx : p.T.Cy;
+				foreach (var centre in new[] { (source + target) / 2, source, target })
+				{
+					if (
+						!(alongX
+							? Within(centre, p.S.X, p.S.Right) && Within(centre, p.T.X, p.T.Right)
+							: Within(centre, p.S.Y, p.S.Bottom) && Within(centre, p.T.Y, p.T.Bottom))
+					)
+						continue;
+					var moved = pts.Select(q => alongX ? new LayoutPoint(centre, q.Y) : new LayoutPoint(q.X, centre)).ToList();
+					if (CrossCount(p.Edge.Index, moved) > CrossCount(p.Edge.Index, pts))
+						continue;
+					polylines[p.Edge.Index] = moved;
+					if (Sound(p, pts, moved))
+						break;
+					polylines[p.Edge.Index] = pts;
 				}
 			}
 		}
@@ -1254,6 +1294,13 @@ internal static class FlowEdgeRouter
 		return pts;
 	}
 
+	// a port moved off its slot still reads as arriving at the box, not at its corner
+	private static bool Within(double at, double lo, double hi)
+	{
+		var inset = Math.Max(8, (hi - lo) * 0.15);
+		return at >= lo + inset && at <= hi - inset;
+	}
+
 	// A short sideways jog between two parallel runs (ports a few px apart) becomes one straight line when the
 	// other node's side can take the port at the same coordinate.
 	private static List<LayoutPoint> Straighten(List<LayoutPoint> pts, Plan p, List<Plan> plans, IReadOnlyList<GroupBox> groups)
@@ -1273,18 +1320,18 @@ internal static class FlowEdgeRouter
 		if (vertical)
 		{
 			var x = pts[0].X;
-			if (x >= p.T.X + 8 && x <= p.T.Right - 8 && !PortTaken(plans, p, p.T, p.TSide, x, pts[3].Y) && !UnderTitle(p.T, p.TSide, x, p.S, groups))
+			if (Within(x, p.T.X, p.T.Right) && !PortTaken(plans, p, p.T, p.TSide, x, pts[3].Y) && !UnderTitle(p.T, p.TSide, x, p.S, groups))
 				return [pts[0], new LayoutPoint(x, pts[1].Y), new LayoutPoint(x, pts[2].Y), new LayoutPoint(x, pts[3].Y)];
 			x = pts[3].X;
 			if (
-				p.Fixed is null && p.S.Outline == PortOutline.Rectangle && x >= p.S.X + 8 && x <= p.S.Right - 8 &&
-				!PortTaken(plans, p, p.S, p.SSide, x, pts[0].Y) && !UnderTitle(p.S, p.SSide, x, p.T, groups)
+				p.Fixed is null && p.S.Outline == PortOutline.Rectangle && Within(x, p.S.X, p.S.Right) && !PortTaken(plans, p, p.S, p.SSide, x, pts[0].Y) &&
+				!UnderTitle(p.S, p.SSide, x, p.T, groups)
 			)
 				return [new LayoutPoint(x, pts[0].Y), new LayoutPoint(x, pts[1].Y), new LayoutPoint(x, pts[2].Y), pts[3]];
 			// neither port can move the whole way without crowding its neighbour: each gives half
 			var mx = (pts[0].X + pts[3].X) / 2;
 			if (
-				p.Fixed is null && p.S.Outline == PortOutline.Rectangle && mx >= p.S.X + 8 && mx <= p.S.Right - 8 && mx >= p.T.X + 8 && mx <= p.T.Right - 8 &&
+				p.Fixed is null && p.S.Outline == PortOutline.Rectangle && Within(mx, p.S.X, p.S.Right) && Within(mx, p.T.X, p.T.Right) &&
 				!PortTaken(plans, p, p.S, p.SSide, mx, pts[0].Y) && !PortTaken(plans, p, p.T, p.TSide, mx, pts[3].Y) &&
 				!UnderTitle(p.S, p.SSide, mx, p.T, groups) && !UnderTitle(p.T, p.TSide, mx, p.S, groups)
 			)
@@ -1293,10 +1340,10 @@ internal static class FlowEdgeRouter
 		}
 
 		var y = pts[0].Y;
-		if (y >= p.T.Y + 8 && y <= p.T.Bottom - 8 && !PortTaken(plans, p, p.T, p.TSide, pts[3].X, y))
+		if (Within(y, p.T.Y, p.T.Bottom) && !PortTaken(plans, p, p.T, p.TSide, pts[3].X, y))
 			return [pts[0], new LayoutPoint(pts[1].X, y), new LayoutPoint(pts[2].X, y), new LayoutPoint(pts[3].X, y)];
 		y = pts[3].Y;
-		if (p.Fixed is null && p.S.Outline == PortOutline.Rectangle && y >= p.S.Y + 8 && y <= p.S.Bottom - 8 && !PortTaken(plans, p, p.S, p.SSide, pts[0].X, y))
+		if (p.Fixed is null && p.S.Outline == PortOutline.Rectangle && Within(y, p.S.Y, p.S.Bottom) && !PortTaken(plans, p, p.S, p.SSide, pts[0].X, y))
 			return [new LayoutPoint(pts[0].X, y), new LayoutPoint(pts[1].X, y), new LayoutPoint(pts[2].X, y), pts[3]];
 		var my = (pts[0].Y + pts[3].Y) / 2;
 		if (

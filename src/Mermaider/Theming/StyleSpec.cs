@@ -57,8 +57,8 @@ internal enum LabelKind
 /// <summary>How a note is drawn.</summary>
 internal enum NoteKind
 {
-	/// <summary>Accent-tint card with a 3px accent rail on the left.</summary>
-	Rail,
+	/// <summary>Accent-tint card with a 1px accent edge.</summary>
+	Card,
 
 	/// <summary>Four accent registration ticks at the corners, no fill.</summary>
 	Ticks,
@@ -178,7 +178,7 @@ internal sealed record StyleSpec
 		EdgeBendRadius = 8,
 		Marker = MarkerKind.Filled,
 		Label = LabelKind.Pill,
-		Note = NoteKind.Rail,
+		Note = NoteKind.Card,
 		Badge = BadgeKind.Band,
 		TitleMark = TitleMark.Pip,
 		Terminal = TerminalKind.Dot,

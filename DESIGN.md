@@ -21,7 +21,7 @@ brightened on dark themes), and the optional roles `Default`, `Success`, `Failur
 `--surface` / `--border` (`Surface` / `Border`) are optional explicit overrides of the **`Default` family's box paint**
 (§3). No built-in theme sets them; they are written on the root only when the caller sets them. The zinc themes set `Default` (the colour of an ordinary box) to a cool slate (`#64748b` / `#94a3b8`) so the blue accent (`#3b82f6` / `#60a5fa`) is the one saturated "look here" colour.
 
-`--accent` is the **"look here"** colour: terminals, decisions, the note rail, activation
+`--accent` is the **"look here"** colour: terminals, decisions, activation
 bars, the in-scope C4 system, the mindmap root, story lines (timeline axis, journey curve), the hottest treemap tile,
 the Invest quadrant, the gantt active ring, the title mark, PK badges. Nowhere else.
 
@@ -193,7 +193,7 @@ Radii, outline width, edge width and bend radius are preset knobs (§6). The ren
 | edge width / bend radius | 1.5 / 8 | 1 / 0 | 2 / 16 |
 | markers (`MarkerKind`) | `Filled`, line colour | `Thin`, accent | `Chunky`, round-joined |
 | edge label (`LabelKind`) | `Pill`: outlined, Caption 500 | `Halo`: plain mono text, `--bg` halo | `Chip`: filled `--_key-badge`, 600 |
-| note (`NoteKind`) | `Rail`: accent tint + 3px rail | `Ticks`: four accent corner ticks | `Sticker`: accent band + quote mark |
+| note (`NoteKind`) | `Card`: accent tint + 1px edge | `Ticks`: four accent corner ticks | `Sticker`: accent band + quote mark |
 | badge (`BadgeKind`) | `Band` chip | `[Bracket]` ink | `Chip` (soft) |
 | title mark | pip (square) | 3px rule | disc |
 | terminals | dot / ring | squares | discs |
@@ -217,7 +217,7 @@ inputs, hands out families, collects the gradients and markers a diagram actuall
 | edge | `DesignSystem.EdgeColor`, `ds.EdgeWidth`, `DashArray` (dependency / return / realize), `DotArray` (derived / trace, round caps) | |
 | marker | `ds.Marker(MarkerShape.X, atStart)` → `url(#…)` | arrow, open, triangle, diamond, hollow diamond, circle |
 | edge label | `ds.AppendEdgeLabel(...)`, `DesignSystem.LabelBoxWidth` | pill / halo / chip |
-| note | `ds.AppendNote(...)` (optional dotted link) | rail / ticks / sticker |
+| note | `ds.AppendNote(...)` (optional dotted link) | card / ticks / sticker |
 | badge | `ds.AppendBadge(...)` | band / bracket / chip |
 | title | `ds.AppendTitle(sb, x, cy, title)` | left aligned, preset mark |
 | terminal | `ds.AppendTerminal(...)` | accent dot / square / disc, ring for end |

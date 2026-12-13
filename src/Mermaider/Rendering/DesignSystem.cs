@@ -628,7 +628,7 @@ internal sealed partial class DesignSystem
 		return w;
 	}
 
-	/// <summary>A note box (and its dotted link) in the preset's note language: accent rail, registration ticks, or sticker.</summary>
+	/// <summary>A note box (and its dotted link) in the preset's note language: accent tint card, registration ticks, or sticker.</summary>
 	internal void AppendNote(StringBuilder sb, double x, double y, double w, double h, string text, Models.Point? linkFrom = null, Models.Point? linkTo = null)
 	{
 		_ = sb.Append("\n<g class=\"note\">");
@@ -726,30 +726,13 @@ internal sealed partial class DesignSystem
 					.Append("\" stroke=\"")
 					.Append(Accent.Edge)
 					.Append("\" stroke-width=\"1\" />");
-				_ = sb
-					.Append("\n  <rect x=\"")
-					.Append(x)
-					.Append("\" y=\"")
-					.Append(y)
-					.Append("\" width=\"3\" height=\"")
-					.Append(h)
-					.Append("\" fill=\"")
-					.Append(ColorFamily.AccentBase)
-					.Append("\" />");
 				break;
 		}
 
 		_ = sb.Append("\n  ");
 		// layouts size notes at the caption tier, so the text is set at that tier too
 		var px = Px(TypeRole.Caption);
-		MultilineUtils.AppendMultilineText(
-			sb,
-			text,
-			x + (w / 2) + (Spec.Note == NoteKind.Rail ? 1.5 : 0),
-			y + (h / 2),
-			px,
-			TextAttributes(TypeRole.Caption, Accent.Ink, anchor: "middle")
-		);
+		MultilineUtils.AppendMultilineText(sb, text, x + (w / 2), y + (h / 2), px, TextAttributes(TypeRole.Caption, Accent.Ink, anchor: "middle"));
 		_ = sb.Append("\n</g>");
 	}
 

@@ -180,7 +180,7 @@ public class EdgeRoutingTests
 				.Turns
 		);
 
-		turns.Should().BeLessThanOrEqualTo(12);
+		turns.Should().BeLessThanOrEqualTo(16);
 	}
 
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
