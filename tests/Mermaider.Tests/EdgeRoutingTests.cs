@@ -774,6 +774,69 @@ public class EdgeRoutingTests
 		Crossings(g).Should().BeLessThanOrEqualTo(5);
 	}
 
+	// Reordering a group keeps every box clear of the title bar, also where the flow runs sideways.
+	[Test]
+	public void Reordered_boxes_stay_below_their_group_title()
+	{
+		var g = Layout(
+			"""
+			flowchart LR
+			    subgraph Reference["Reference data (config/)"]
+			        Catalog["Products, versioning systems"]
+			    end
+			    subgraph Sources["Sources"]
+			        Repo["Repositories (Git)"]
+			    end
+			    subgraph Authoring["Authoring (in each repository)"]
+			        DocSet["Documentation sets"]
+			        OpenApi["OpenAPI specs"]
+			        Changelog["Changelog entries"]
+			    end
+			    subgraph Build["Build"]
+			        Isolated["Isolated build"]
+			        Assembler["Assembler build"]
+			        Codex["Codex build"]
+			    end
+			    subgraph Outputs["Outputs"]
+			        Site["HTML sites"]
+			        Links["Link graph"]
+			        SpecIndex["OpenAPI repository"]
+			        Search["Search indices"]
+			        Notes["Release note bundles"]
+			    end
+			    Catalog --> DocSet
+			    Repo --> DocSet
+			    Repo --> OpenApi
+			    Repo --> Changelog
+			    OpenApi -->|"published per version"| SpecIndex
+			    OpenApi -.->|"api: local spec"| DocSet
+			    DocSet -.->|"api: spec + repository"| SpecIndex
+			    SpecIndex --> Isolated
+			    SpecIndex --> Assembler
+			    DocSet --> Isolated
+			    DocSet --> Assembler
+			    DocSet --> Codex
+			    Isolated --> Links
+			    Links --> Assembler
+			    Links --> Codex
+			    Assembler --> Site
+			    Codex --> Site
+			    Isolated --> Site
+			    Assembler --> Search
+			    Changelog --> Notes
+			    Notes --> Site
+			"""
+		);
+
+		var authoring = g.Groups.Single(x => x.Id == "Authoring");
+		var build = g.Groups.Single(x => x.Id == "Build");
+
+		foreach (var n in g.Nodes.Where(n => n.Id is "Changelog" or "OpenApi" or "DocSet"))
+			n.Y.Should().BeGreaterThanOrEqualTo(authoring.Y + 28);
+		foreach (var n in g.Nodes.Where(n => n.Id is "Isolated" or "Assembler" or "Codex"))
+			n.Y.Should().BeGreaterThanOrEqualTo(build.Y + 28);
+	}
+
 	private static int Crossings(PositionedGraph g)
 	{
 		var runs = g.Edges.SelectMany(e => e.Points.Zip(e.Points.Skip(1), (a, b) => (A: a, B: b))).ToList();

@@ -796,7 +796,11 @@ public static class HierarchicalLayout
 		// reflects a group's contents across its middle
 		void Mirror(GroupRect g)
 		{
-			var middle = vertical ? g.X + (g.W / 2) : g.Y + (g.H / 2);
+			// about the middle of what is in it, not of the box: the title bar takes room on one side only
+			var spans = g.NodeIds.Where(root.Nodes.ContainsKey).Select(id => Extent((null, id))).Concat(g.Children.Select(c => Extent((c, null)))).ToList();
+			if (spans.Count == 0)
+				return;
+			var middle = (spans.Min(e => e.Start) + spans.Max(e => e.Start + e.Size)) / 2;
 			foreach (var id in g.NodeIds.Where(root.Nodes.ContainsKey).ToList())
 			{
 				var r = root.Nodes[id];
