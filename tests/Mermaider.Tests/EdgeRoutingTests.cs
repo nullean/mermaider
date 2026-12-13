@@ -429,6 +429,102 @@ public class EdgeRoutingTests
 		g.Edges.Single(e => e.Source == "n3" && e.Target == "n4").Points.Select(p => Math.Round(p.X)).Distinct().Should().ContainSingle();
 	}
 
+	// Lines that leave one box do not cross each other on the way, whether or not one of them carries a label.
+	[Test]
+	public void Lines_leaving_one_box_do_not_cross_each_other()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    subgraph SRV_A["Server A (zone one)"]
+			        subgraph SCH_A1["Schema A1"]
+			            T1[("TABLE_A1_AGGREGATE<br/>TABLE")]
+			            T2[("TABLE_A1_DESCRIPTION<br/>TABLE")]
+			            T3[("TABLE_A1_PERIOD<br/>TABLE")]
+			        end
+			        subgraph SCH_B1["Schema B1"]
+			            P1["PROC_B1_META<br/>PROCEDURE"]
+			            P2["PROC_B1_AGGREGATE<br/>PROCEDURE"]
+			            S1["SYN_A1_*<br/>SYNONYMS → A1"]
+			            S2["SYN_B1_*<br/>SYNONYMS → SRV_B@LNK"]
+			        end
+			    end
+
+			    subgraph SRV_B["Server B (zone two)"]
+			        subgraph SCH_A2["Schema A2"]
+			            TW1[("TABLE_A2_AGGREGATE<br/>TABLE")]
+			            TW2[("TABLE_A2_PERIOD<br/>TABLE")]
+			            PW1["PROC_A2_AGGREGATE<br/>PROCEDURE"]
+			        end
+			        subgraph SCH_C2["Schema C2"]
+			            E1[("TABLE_C2_AGGREGATE<br/>TABLE")]
+			            E2[("TABLE_C2_DESCRIPTION<br/>TABLE")]
+			            E3[("VIEW_C2_*<br/>VIEWS")]
+			            E4[("VIEW_C2_LEVELS<br/>VIEW")]
+			        end
+			        subgraph SCH_B2["Schema B2"]
+			            SW["VIS_C2_*<br/>SYNONYMS → C2"]
+			        end
+			    end
+
+			    subgraph APPS["Applications"]
+			        APP_X["Application X<br/>(source)"]
+			        APP_Y["Application Y<br/>(web)"]
+			        APP_Z["Process Z<br/>(transfer)"]
+			        APP_W["Portal W<br/>(website)"]
+			        RPT_1["Reports<br/>(site one)"]
+			        RPT_2["Reports<br/>(site two)"]
+			    end
+
+			    APP_X -->|"Step 1"| T1
+			    APP_X --> T2
+			    APP_X --> T3
+
+			    T1 --> S1
+			    S1 --> P1
+			    S1 --> P2
+			    P1 -->|"Step 3a"| S2
+			    P2 -->|"Step 3b"| S2
+			    S2 -->|"@SRV_B.LNK"| TW1
+			    S2 -->|"@SRV_B.LNK"| TW2
+
+			    APP_Y -->|"triggers"| P1
+			    APP_Y -->|"triggers"| P2
+
+			    TW1 --> PW1
+			    PW1 -->|"Step 4"| E1
+
+			    APP_Z -->|"triggers"| PW1
+
+			    E1 --> SW
+			    E2 --> SW
+			    E3 --> SW
+			    SW --> APP_W
+
+			    TW1 --> RPT_1
+			    TW2 --> RPT_1
+			    E1 --> RPT_2
+			    E3 --> RPT_2
+			    E4 --> RPT_2
+			"""
+		);
+
+		var lines = g.Edges.Where(e => e.Source == "APP_X").ToList();
+		var crossings = from a in lines
+						from b in lines
+						where a != b
+						from i in Enumerable.Range(0, a.Points.Count - 1)
+						from j in Enumerable.Range(0, b.Points.Count - 1)
+						let level = (From: a.Points[i], To: a.Points[i + 1])
+						let upright = (From: b.Points[j], To: b.Points[j + 1])
+						where Math.Abs(level.From.Y - level.To.Y) < 0.5 && Math.Abs(upright.From.X - upright.To.X) < 0.5
+						where upright.From.X > Math.Min(level.From.X, level.To.X) + 0.5 && upright.From.X < Math.Max(level.From.X, level.To.X) - 0.5
+						where level.From.Y > Math.Min(upright.From.Y, upright.To.Y) + 0.5 && level.From.Y < Math.Max(upright.From.Y, upright.To.Y) - 0.5
+						select (a.Target, b.Target);
+
+		crossings.Should().BeEmpty();
+	}
+
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
 	[Test]
 	public void Edges_arriving_on_one_side_do_not_share_a_port()

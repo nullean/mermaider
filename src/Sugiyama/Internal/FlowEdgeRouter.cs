@@ -598,13 +598,65 @@ internal static class FlowEdgeRouter
 					continue;
 				if (ValidatePath(p, pts.ToList(), boxes, groups) is not null && ValidatePath(p, moved, boxes, groups) is null)
 					continue;
+				// a second channel stacked just beyond the first makes way, by as much
+				var pushed = Stacked(p.Edge.Index, moved, atEnd ? n - 3 : 1) is { } near
+					? Push(near.Other, near.Run, vertical ? 0 : d, vertical ? d : 0)
+					: null;
 				var clash = false;
 				for (var k = 0; k + 1 < moved.Count && !clash; k++)
 					clash = Clashes(p.Edge.Index, moved, k);
 				if (clash || CrossCount(p.Edge.Index, moved) > CrossCount(p.Edge.Index, pts))
+				{
+					pushed?.Undo();
 					continue;
+				}
+
 				polylines[p.Edge.Index] = pts = moved;
 			}
+		}
+
+		// the middle run of another line that run k of this route would now crowd
+		(Plan Other, int Run)? Stacked(int owner, List<LayoutPoint> route, int k)
+		{
+			var level = Horizontal(route[k], route[k + 1]);
+			foreach (var q in plans.Where(q => q.Fixed is null && q.Edge.Index != owner).OrderBy(q => q.Edge.Index))
+			{
+				var pts = polylines[q.Edge.Index];
+				for (var j = 1; j + 2 < pts.Count; j++)
+				{
+					if (Horizontal(pts[j], pts[j + 1]) != level)
+						continue;
+					var apart = level ? Math.Abs(pts[j].Y - route[k].Y) : Math.Abs(pts[j].X - route[k].X);
+					var shared = level
+						? Math.Min(Math.Max(pts[j].X, pts[j + 1].X), Math.Max(route[k].X, route[k + 1].X)) - Math.Max(
+							Math.Min(pts[j].X, pts[j + 1].X),
+							Math.Min(route[k].X, route[k + 1].X)
+						)
+						: Math.Min(Math.Max(pts[j].Y, pts[j + 1].Y), Math.Max(route[k].Y, route[k + 1].Y)) - Math.Max(
+							Math.Min(pts[j].Y, pts[j + 1].Y),
+							Math.Min(route[k].Y, route[k + 1].Y)
+						);
+					if (apart < CrowdedGap && shared > 6)
+						return (q, j);
+				}
+			}
+
+			return null;
+		}
+
+		Pushed? Push(Plan q, int j, double dx, double dy)
+		{
+			var pts = polylines[q.Edge.Index];
+			var moved = pts.ToList();
+			moved[j] = new LayoutPoint(pts[j].X + dx, pts[j].Y + dy);
+			moved[j + 1] = new LayoutPoint(pts[j + 1].X + dx, pts[j + 1].Y + dy);
+			if (
+				!KeepsShape(pts, moved, j - 1) || !KeepsShape(pts, moved, j + 1) || CrossCount(q.Edge.Index, moved) > CrossCount(q.Edge.Index, pts) ||
+				!Sound(q, pts, moved)
+			)
+				return null;
+			polylines[q.Edge.Index] = moved;
+			return new Pushed(() => polylines[q.Edge.Index] = pts);
 		}
 
 		// Two port runs that sit side by side closer than CrowdedGap read as one thick line. A port nudges a few pixels along its
@@ -805,13 +857,14 @@ internal static class FlowEdgeRouter
 		SlideRuns();
 		RoomForLabels();
 		FlattenEnds();
+		OffTheBorders();
 
 		// Ports on one side of a box are handed out before the lines are routed, so two lines can end up in the wrong order and
 		// cross just outside it. Swapping their places (and the runs that start there) keeps the spacing and removes the crossing.
 		void Untangle()
 		{
 			var sides = plans
-				.Where(p => p.Fixed is null && p.Edge.LabelW <= 0)
+				.Where(p => p.Fixed is null)
 				.SelectMany(p => new[] { (Plan: p, AtEnd: false, Key: (p.S.Id, Side: p.SSide)), (Plan: p, AtEnd: true, Key: (p.T.Id, Side: p.TSide)) })
 				.GroupBy(e => e.Key)
 				.Where(g => g.Count() > 1)
@@ -892,7 +945,7 @@ internal static class FlowEdgeRouter
 		// A middle run can often cross fewer lines a little higher or lower (left or right): try it just beyond each run it crosses.
 		void SlideRuns()
 		{
-			foreach (var p in plans.Where(p => p.Fixed is null && p.Edge.LabelW <= 0).OrderBy(p => p.Edge.Index))
+			foreach (var p in plans.Where(p => p.Fixed is null).OrderBy(p => p.Edge.Index))
 			{
 				var index = p.Edge.Index;
 				for (var k = 1; k + 2 < polylines[index].Count; k++)
@@ -1055,6 +1108,47 @@ internal static class FlowEdgeRouter
 			}
 
 			return null;
+		}
+
+		// A run lying along a group's border reads as part of the frame: it moves clear, inwards or outwards.
+		void OffTheBorders()
+		{
+			const double clear = 9;
+			foreach (var p in plans.Where(p => p.Fixed is null).OrderBy(p => p.Edge.Index))
+			{
+				var index = p.Edge.Index;
+				for (var k = 1; k + 2 < polylines[index].Count; k++)
+				{
+					var pts = polylines[index];
+					var level = Horizontal(pts[k], pts[k + 1]);
+					var at = level ? pts[k].Y : pts[k].X;
+					var (lo, hi) = level
+						? (Math.Min(pts[k].X, pts[k + 1].X), Math.Max(pts[k].X, pts[k + 1].X))
+						: (Math.Min(pts[k].Y, pts[k + 1].Y), Math.Max(pts[k].Y, pts[k + 1].Y));
+					var borders = groups
+						.Where(g => Math.Min(hi, level ? g.X + g.W : g.Y + g.H) - Math.Max(lo, level ? g.X : g.Y) > 20)
+						.SelectMany(g => level ? new[] { g.Y, g.Y + g.H } : [g.X, g.X + g.W])
+						.Where(b => Math.Abs(b - at) < clear - 1)
+						.ToList();
+					if (borders.Count == 0)
+						continue;
+					foreach (var to in new[] { borders[0] - clear, borders[0] + clear })
+					{
+						var moved = pts.ToList();
+						moved[k] = level ? new LayoutPoint(pts[k].X, to) : new LayoutPoint(to, pts[k].Y);
+						moved[k + 1] = level ? new LayoutPoint(pts[k + 1].X, to) : new LayoutPoint(to, pts[k + 1].Y);
+						if (
+							!KeepsShape(pts, moved, k - 1) || !KeepsShape(pts, moved, k + 1) || ShortEndShortfall(moved) > ShortEndShortfall(pts) || CrossCount(
+								index,
+								moved
+							) > CrossCount(index, pts) || !Sound(p, pts, moved)
+						)
+							continue;
+						polylines[index] = moved;
+						break;
+					}
+				}
+			}
 		}
 
 		// A jog next to a box that only brings the line to its slot is not worth two turns: the port moves to the run instead, as long
@@ -1886,6 +1980,8 @@ internal static class FlowEdgeRouter
 		}
 		return false;
 	}
+
+	private sealed record Pushed(Action Undo);
 
 	private static List<LayoutPoint> Simplify(List<LayoutPoint> pts)
 	{
