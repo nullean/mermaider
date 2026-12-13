@@ -58,7 +58,13 @@ public partial class LayoutScoreboard
 		int Overlaps = 0,
 		int ShortEnds = 0,
 		int EarlyCross = 0,
-		int Crossings = 0
+		int Crossings = 0,
+		int? DrawnTurns = null,
+		int? DrawnCrossings = null,
+		int? DrawnOverlaps = null,
+		int? MjsDrawnTurns = null,
+		int? MjsCrossings = null,
+		int? MjsOverlaps = null
 	);
 
 	private static IEnumerable<Case> Corpus()
@@ -259,6 +265,10 @@ public partial class LayoutScoreboard
 				var routeQuality = RouteMetric.Measure(positioned);
 				await File.WriteAllLinesAsync(Path.Combine(runDir, $"{c.Slug}.quality.txt"), RouteMetric.Describe(positioned));
 				await File.WriteAllLinesAsync(Path.Combine(runDir, $"{c.Slug}.ports.txt"), PortMetric.Describe(positioned));
+				var drawn = DrawnLines.Ours(positioned);
+				var theirs = DrawnLines.FromSvg(mjsSvg);
+				// only comparable when mermaid.js drew (all but one of) the same number of lines
+				var sameLines = Math.Abs(theirs.Lines - drawn.Lines) <= 1;
 				var compared = mine is not null && mjs is not null;
 				rows.Add(
 					new Row(
@@ -277,7 +287,13 @@ public partial class LayoutScoreboard
 						routeQuality.Overlaps,
 						routeQuality.ShortEnds,
 						routeQuality.EarlyCrossings,
-						routeQuality.Crossings
+						routeQuality.Crossings,
+						drawn.Turns,
+						drawn.Crossings,
+						drawn.Overlaps,
+						sameLines ? theirs.Turns : null,
+						sameLines ? theirs.Crossings : null,
+						sameLines ? theirs.Overlaps : null
 					)
 				);
 			}

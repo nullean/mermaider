@@ -646,11 +646,13 @@ internal static class FlowEdgeRouter
 		// A line that already runs towards a box from the left or the right, and would turn twice to come in through the top or
 		// the bottom, comes in through the side instead: one turn fewer. Only a plain rectangle takes a side port, and only at the
 		// middle of that side.
-		// (a line that climbs keeps leaving through the top and arriving through the bottom: that is its own rule)
-		foreach (var p in plans.Where(p => p.Fixed is null && p.Edge.LabelW <= 0 && p.SSide != 3 && p.TSide != 1).OrderBy(p => p.Edge.Index))
+		// (a line that climbs still arrives through the bottom: that is its own rule; it may leave through a side)
+		foreach (var p in plans.Where(p => p.Fixed is null && p.Edge.LabelW <= 0).OrderBy(p => p.Edge.Index))
 		{
 			foreach (var atTarget in new[] { true, false })
 			{
+				if (atTarget && (p.SSide == 3 || p.TSide == 1))
+					continue;
 				var box = atTarget ? p.T : p.S;
 				if (box.Outline != PortOutline.Rectangle || box.Id.StartsWith('\u0002'))
 					continue;
@@ -732,6 +734,202 @@ internal static class FlowEdgeRouter
 				if (!clash && CrossCount(p.Edge.Index, moved) <= CrossCount(p.Edge.Index, pts))
 					polylines[p.Edge.Index] = moved;
 			}
+		}
+
+		Untangle();
+		SlideRuns();
+
+		// Ports on one side of a box are handed out before the lines are routed, so two lines can end up in the wrong order and
+		// cross just outside it. Swapping their places (and the runs that start there) keeps the spacing and removes the crossing.
+		void Untangle()
+		{
+			var sides = plans
+				.Where(p => p.Fixed is null && p.Edge.LabelW <= 0)
+				.SelectMany(p => new[] { (Plan: p, AtEnd: false, Key: (p.S.Id, Side: p.SSide)), (Plan: p, AtEnd: true, Key: (p.T.Id, Side: p.TSide)) })
+				.GroupBy(e => e.Key)
+				.Where(g => g.Count() > 1)
+				.OrderBy(g => g.Key.Id, StringComparer.Ordinal)
+				.ThenBy(g => g.Key.Side)
+				.Select(g => g.OrderBy(e => e.Plan.Edge.Index).ToList())
+				.ToList();
+
+			for (var pass = 0; pass < 3; pass++)
+			{
+				var changed = false;
+				foreach (var side in sides)
+				{
+					for (var i = 0; i < side.Count; i++)
+					{
+						for (var j = i + 1; j < side.Count; j++)
+							changed |= Swap(side[i].Plan, side[i].AtEnd, side[j].Plan, side[j].AtEnd, side[i].Key.Side is 1 or 3);
+					}
+				}
+
+				if (!changed)
+					break;
+			}
+		}
+
+		bool Swap(Plan first, bool firstAtEnd, Plan second, bool secondAtEnd, bool alongX)
+		{
+			if (ReferenceEquals(first, second))
+				return false;
+			var one = polylines[first.Edge.Index];
+			var two = polylines[second.Edge.Index];
+			var before = CrossWeight(first.Edge.Index, one) + CrossWeight(second.Edge.Index, two);
+			if (before == 0)
+				return false;
+			var newOne = WithPort(one, firstAtEnd, PortOf(two, secondAtEnd, alongX), alongX);
+			var newTwo = WithPort(two, secondAtEnd, PortOf(one, firstAtEnd, alongX), alongX);
+			if (newOne is null || newTwo is null)
+				return false;
+
+			polylines[first.Edge.Index] = newOne;
+			polylines[second.Edge.Index] = newTwo;
+			var keep = CrossWeight(first.Edge.Index, newOne) + CrossWeight(second.Edge.Index, newTwo) < before && Sound(first, one, newOne) && Sound(
+				second,
+				two,
+				newTwo
+			);
+			if (!keep)
+			{
+				polylines[first.Edge.Index] = one;
+				polylines[second.Edge.Index] = two;
+			}
+
+			return keep;
+		}
+
+		static double PortOf(List<LayoutPoint> pts, bool atEnd, bool alongX)
+		{
+			var tip = atEnd ? pts[^1] : pts[0];
+			return alongX ? tip.X : tip.Y;
+		}
+
+		// the route with its port moved along the box's side: only a line that turns can take the move without a new corner
+		static List<LayoutPoint>? WithPort(List<LayoutPoint> pts, bool atEnd, double port, bool alongX)
+		{
+			var n = pts.Count;
+			if (n < 3)
+				return null;
+			var (tip, next, far) = atEnd ? (n - 1, n - 2, n - 3) : (0, 1, 2);
+			if (alongX ? Math.Abs(pts[tip].X - pts[next].X) >= 0.5 : Math.Abs(pts[tip].Y - pts[next].Y) >= 0.5)
+				return null;
+			var moved = pts.ToList();
+			moved[tip] = alongX ? new LayoutPoint(port, pts[tip].Y) : new LayoutPoint(pts[tip].X, port);
+			moved[next] = alongX ? new LayoutPoint(port, pts[next].Y) : new LayoutPoint(pts[next].X, port);
+			var run = Math.Abs(alongX ? moved[far].X - port : moved[far].Y - port);
+			return run is >= 0.5 and < TinyJog ? null : moved;
+		}
+
+		// A middle run can often cross fewer lines a little higher or lower (left or right): try it just beyond each run it crosses.
+		void SlideRuns()
+		{
+			foreach (var p in plans.Where(p => p.Fixed is null && p.Edge.LabelW <= 0).OrderBy(p => p.Edge.Index))
+			{
+				var index = p.Edge.Index;
+				for (var k = 1; k + 2 < polylines[index].Count; k++)
+				{
+					var pts = polylines[index];
+					var best = CrossWeight(index, pts);
+					if (best == 0)
+						break;
+					var horizontal = Horizontal(pts[k], pts[k + 1]);
+					foreach (var at in BeyondCrossed(index, pts, horizontal))
+					{
+						var moved = pts.ToList();
+						moved[k] = horizontal ? new LayoutPoint(pts[k].X, at) : new LayoutPoint(at, pts[k].Y);
+						moved[k + 1] = horizontal ? new LayoutPoint(pts[k + 1].X, at) : new LayoutPoint(at, pts[k + 1].Y);
+						if (!KeepsShape(pts, moved, k - 1) || !KeepsShape(pts, moved, k + 1))
+							continue;
+						var count = CrossWeight(index, moved);
+						if (count >= best || !Sound(p, pts, moved))
+							continue;
+						best = count;
+						polylines[index] = moved;
+					}
+				}
+			}
+		}
+
+		// positions 12px before and after the ends of every run of another line that this route crosses
+		IEnumerable<double> BeyondCrossed(int owner, List<LayoutPoint> route, bool horizontal)
+		{
+			var at = new SortedSet<double>();
+			foreach (var (other, opts) in polylines)
+			{
+				if (other == owner)
+					continue;
+				for (var j = 0; j + 1 < opts.Count; j++)
+				{
+					var seg = new Seg(opts[j].X, opts[j].Y, opts[j + 1].X, opts[j + 1].Y);
+					var crossed = false;
+					for (var i = 0; i + 1 < route.Count && !crossed; i++)
+						crossed = SegmentsCross(new Seg(route[i].X, route[i].Y, route[i + 1].X, route[i + 1].Y), seg);
+					if (!crossed)
+						continue;
+					foreach (var end in new[] { opts[j], opts[j + 1] })
+					{
+						var c = horizontal ? end.Y : end.X;
+						_ = at.Add(c - 12);
+						_ = at.Add(c + 12);
+					}
+				}
+			}
+
+			return at;
+		}
+
+		// the run next to a moved one still heads the same way, and stays long enough to read
+		bool KeepsShape(List<LayoutPoint> was, List<LayoutPoint> now, int k)
+		{
+			double dx = now[k + 1].X - now[k].X, dy = now[k + 1].Y - now[k].Y;
+			if (Math.Sign(dx) != Math.Sign(was[k + 1].X - was[k].X) || Math.Sign(dy) != Math.Sign(was[k + 1].Y - was[k].Y))
+				return false;
+			var atEnd = k == 0 || k == now.Count - 2;
+			return Math.Abs(dx) + Math.Abs(dy) >= (atEnd ? MinEnd : TinyJog);
+		}
+
+		// crossings, a little worse for each one close to a box the line leaves or reaches
+		int CrossWeight(int owner, List<LayoutPoint> route)
+		{
+			var weight = 0;
+			foreach (var (other, opts) in polylines)
+			{
+				if (other == owner)
+					continue;
+				for (var j = 0; j + 1 < opts.Count; j++)
+				{
+					var seg = new Seg(opts[j].X, opts[j].Y, opts[j + 1].X, opts[j + 1].Y);
+					for (var i = 0; i + 1 < route.Count; i++)
+					{
+						var own = new Seg(route[i].X, route[i].Y, route[i + 1].X, route[i + 1].Y);
+						if (!SegmentsCross(own, seg))
+							continue;
+						var x = Horizontal(route[i], route[i + 1]) ? opts[j].X : route[i].X;
+						var y = Horizontal(route[i], route[i + 1]) ? route[i].Y : opts[j].Y;
+						var near = Near(route[0], x, y) || Near(route[^1], x, y);
+						weight += near ? 11 : 10;
+					}
+				}
+			}
+
+			return weight;
+
+			static bool Near(LayoutPoint end, double x, double y) => Math.Abs(end.X - x) + Math.Abs(end.Y - y) < 80;
+		}
+
+		bool Sound(Plan p, List<LayoutPoint> was, List<LayoutPoint> now)
+		{
+			if (ValidatePath(p, was.ToList(), boxes, groups) is not null && ValidatePath(p, now.ToList(), boxes, groups) is null)
+				return false;
+			for (var k = 0; k + 1 < now.Count; k++)
+			{
+				if (Clashes(p.Edge.Index, now, k))
+					return false;
+			}
+
+			return true;
 		}
 	}
 

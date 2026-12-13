@@ -19,8 +19,8 @@ public class EdgeRoutingTests
 
 	private static PositionedEdge Edge(PositionedGraph g, string from, string to) => g.Edges.Single(e => e.Source == from && e.Target == to);
 
-	// An edge that climbs from one group to a group above leaves through the top of its source and arrives through the bottom of
-	// its target, as mermaid.js draws it, rather than looping round the outside of the drawing.
+	// An edge that climbs from one group to a group above arrives through the bottom of its target rather than looping round the
+	// outside of the drawing. It leaves through the side of its source that faces the run: one turn fewer than leaving the top.
 	[Test]
 	public void Upward_edge_between_groups_arrives_at_the_bottom_of_its_target()
 	{
@@ -45,9 +45,38 @@ public class EdgeRoutingTests
 		var source = Node(g, "D2");
 		var target = Node(g, "R");
 		target.Y.Should().BeLessThan(source.Y, "the edge climbs");
-		up.Points[0].Y.Should().BeApproximately(source.Y, 1.5, "it leaves through the top of its source");
+		up.Points[0].Y.Should().BeApproximately(source.Y + (source.Height / 2), 1.5, "it leaves from the middle of a side of its source");
+		up.Points.Count.Should().Be(3, "one turn takes it from that side up into its target");
 		up.Points[^1].Y.Should().BeApproximately(target.Y + target.Height, 1.5, "it arrives through the bottom of its target");
 		up.Points.Max(p => p.X).Should().BeLessThan(g.Width - 8, "it threads between the boxes, not round the outside of the drawing");
+	}
+
+	// The ports on one side are in the order that keeps the lines apart: a hub fanning into stacked groups crosses nothing.
+	[Test]
+	public void A_hub_fanning_into_groups_crosses_no_lines()
+	{
+		var g = Layout(
+			"""
+			flowchart TD
+			    subgraph A [Team A]
+			        A1
+			        A2
+			    end
+			    subgraph B [Team B]
+			        B1
+			        B2
+			    end
+			    subgraph C [Team C]
+			        C1
+			        C2
+			    end
+			    Gateway --> A1 & A2 & B1 & B2 & C1 & C2
+			    A1 --> B1
+			    B2 --> C1
+			"""
+		);
+
+		RouteMetric.Measure(g).Crossings.Should().Be(0);
 	}
 
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
