@@ -95,6 +95,7 @@ internal static class FlowEdgeRouter
 		LayoutDirection direction
 	)
 	{
+		var climbers = new List<Plan>();
 		var byId = boxes.ToDictionary(b => b.Id, StringComparer.Ordinal);
 		var results = new LayoutEdgeResult?[edges.Count];
 		var plans = new List<Plan>();
@@ -116,8 +117,12 @@ internal static class FlowEdgeRouter
 				continue;
 			}
 
-			var (ss, ts) = ChooseSides(s, t, vertical, boxes, groups.Any(g => g.NodeIds.Contains(t.MemberId) && !g.NodeIds.Contains(s.MemberId)));
-			plans.Add(new Plan { Edge = e, S = s, T = t, SSide = ss, TSide = ts });
+			var across = groups.Any(g => g.NodeIds.Contains(t.MemberId) && !g.NodeIds.Contains(s.MemberId));
+			var (ss, ts) = ChooseSides(s, t, vertical, boxes, across);
+			var plan = new Plan { Edge = e, S = s, T = t, SSide = ss, TSide = ts };
+			plans.Add(plan);
+			if (across && ss == 3 && ts == 1)
+				climbers.Add(plan);
 		}
 
 		AngleIntoSmallTargets(plans);
@@ -172,6 +177,7 @@ internal static class FlowEdgeRouter
 				break;
 		}
 		grid?.Release();
+		GoRoundWhereBetter(climbers, plans, polylines, routed, segsOf, boxes, groups, vertical);
 
 		foreach (var p in plans)
 			polylines[p.Edge.Index] = ReduceBends(polylines[p.Edge.Index], p, boxes, groups);
@@ -206,6 +212,72 @@ internal static class FlowEdgeRouter
 	// groups) and cost less than the wandering route by length, bends, crossings and runs shared with other edges.
 	// How far the first and the last run of a route fall short of MinEnd: an arrowhead and a corner need that much straight line.
 	// A route with a single run has no turn to speak of.
+	// A line that climbs into another group runs straight between the boxes, or goes round by their sides. Neither is right for
+	// every line, so one that crosses something is searched again by the sides, alone against all the others, and keeps the
+	// way that draws better: a crossing costs as much as a few turns.
+	private static void GoRoundWhereBetter(
+		List<Plan> climbers,
+		List<Plan> plans,
+		Dictionary<int, List<LayoutPoint>> polylines,
+		List<Seg> routed,
+		Dictionary<int, List<Seg>> segsOf,
+		IReadOnlyList<Box> boxes,
+		IReadOnlyList<GroupBox> groups,
+		bool vertical
+	)
+	{
+		const int perCrossing = 4;
+
+		static List<Seg> SegsOf(List<LayoutPoint> pts) =>
+			Enumerable.Range(0, pts.Count - 1).Select(i => new Seg(pts[i].X, pts[i].Y, pts[i + 1].X, pts[i + 1].Y)).ToList();
+
+		static int Crossed(List<Seg> own, List<Seg> others) => own.Sum(a => others.Count(b => SegmentsCross(a, b) || SegmentsCross(b, a)));
+
+		var tries = new List<(Plan Plan, Plan Round)>();
+		foreach (var p in climbers.Where(p => p.Fixed is null))
+		{
+			var (ss, ts) = ChooseSides(p.S, p.T, vertical, boxes, acrossGroups: false);
+			var round = new Plan { Edge = p.Edge, S = p.S, T = p.T, SSide = ss, TSide = ts };
+			round.SPort = PortOn(p.S, ss, 0.5);
+			round.TPort = PortOn(p.T, ts, 0.5);
+			ShrinkStubs(round);
+			tries.Add((p, round));
+		}
+
+		if (tries.Count == 0)
+			return;
+
+		static double Length(List<LayoutPoint> pts) =>
+			Enumerable.Range(0, pts.Count - 1).Sum(i => Math.Abs(pts[i + 1].X - pts[i].X) + Math.Abs(pts[i + 1].Y - pts[i].Y));
+
+		var grid = new Grid(boxes, groups, [.. plans, .. tries.Select(t => t.Round)]);
+		foreach (var (p, round) in tries)
+		{
+			var index = p.Edge.Index;
+			var current = polylines[index];
+			var others = segsOf.Where(kv => kv.Key != index).SelectMany(kv => kv.Value).Concat(routed.Except(segsOf.Values.SelectMany(v => v))).ToList();
+			var mine = SegsOf(current);
+			var crossed = Crossed(mine, others);
+			if (crossed == 0 || grid.Find(round, groups, others) is not { } found)
+				continue;
+			var path = Straighten(Simplify(found), round, plans, groups);
+			var theirs = SegsOf(path);
+			// going round must not become a tour: a couple of turns and a third longer at most
+			if (path.Count > current.Count + 2 || Length(path) > 1.3 * Length(current))
+				continue;
+			if ((perCrossing * Crossed(theirs, others)) + path.Count >= (perCrossing * crossed) + current.Count)
+				continue;
+
+			(p.SSide, p.TSide, p.SPort, p.TPort, p.SStub, p.TStub) = (round.SSide, round.TSide, round.SPort, round.TPort, round.SStub, round.TStub);
+			_ = routed.RemoveAll(mine.Contains);
+			routed.AddRange(theirs);
+			polylines[index] = path;
+			segsOf[index] = theirs;
+		}
+
+		grid.Release();
+	}
+
 	private static double ShortEndShortfall(List<LayoutPoint> pts)
 	{
 		if (pts.Count < 3)

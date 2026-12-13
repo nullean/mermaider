@@ -34,36 +34,6 @@ public static class HierarchicalLayout
 
 	public static LayoutResult Compute(LayoutGraph input, LayoutOptions options)
 	{
-		var reordered = Arrange(input, options, reorder: true, out var changed);
-		if (!changed)
-			return reordered;
-
-		// reordering groups is chosen on straight lines; only the routed drawing says whether it helped
-		var asRanked = Arrange(input, options, reorder: false, out _);
-		return Cost(reordered) <= Cost(asRanked) ? reordered : asRanked;
-	}
-
-	// what a reader pays for in a drawing: a crossing costs as much as a few turns
-	private static int Cost(LayoutResult result)
-	{
-		const int perCrossing = 4;
-		var runs = result.Edges.SelectMany(e => e.Points.Zip(e.Points.Skip(1), (a, b) => (A: a, B: b))).ToList();
-		var level = runs.Where(r => Math.Abs(r.A.Y - r.B.Y) < 0.5).ToList();
-		var upright = runs.Where(r => Math.Abs(r.A.X - r.B.X) < 0.5).ToList();
-		var crossings = level.Sum(
-			h => upright.Count(
-				v => v.A.X > Math.Min(h.A.X, h.B.X) + 0.5 && v.A.X < Math.Max(h.A.X, h.B.X) - 0.5 && h.A.Y > Math.Min(v.A.Y, v.B.Y) + 0.5 && h.A.Y < Math.Max(
-					v.A.Y,
-					v.B.Y
-				) - 0.5
-			)
-		);
-		return (perCrossing * crossings) + result.Edges.Sum(e => Math.Max(0, e.Points.Count - 2));
-	}
-
-	private static LayoutResult Arrange(LayoutGraph input, LayoutOptions options, bool reorder, out bool changed)
-	{
-		changed = false;
 		var nodeById = input.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
 
 		// node -> ancestor subgraph path (first wins for overlapping membership)
@@ -294,8 +264,7 @@ public static class HierarchicalLayout
 		if (input.Subgraphs.Count > 0)
 		{
 			ReduceCrossingsBySwaps(root.Nodes, input, PathOf);
-			changed = reorder && ReorderGroups(root, input);
-			if (changed)
+			if (input.Direction is LayoutDirection.TD or LayoutDirection.BT && ReorderGroups(root, input))
 				ReduceCrossingsBySwaps(root.Nodes, input, PathOf);
 			CentreFansUnderParents(root.Nodes, root.Groups, input, options);
 			ClearGroupShadows(root.Nodes, root.Groups, input, options);
@@ -722,11 +691,11 @@ public static class HierarchicalLayout
 	/// <summary>
 	/// Groups are placed as blocks, each ordered without sight of what lies outside it. Here neighbouring blocks trade places,
 	/// and a group's contents are mirrored, whenever that leaves fewer crossings between straight centre-to-centre edges, or
-	/// as many with clearly shorter ones. Every move keeps the span it works in, so nothing else is disturbed.
+	/// as many with clearly shorter ones. Every move keeps the span it works in, so nothing else is disturbed. Only for a flow
+	/// that runs top to bottom or bottom to top: sideways, the same moves draw worse more often than better.
 	/// </summary>
 	private static bool ReorderGroups(Placed root, LayoutGraph input)
 	{
-		var vertical = input.Direction is LayoutDirection.TD or LayoutDirection.BT;
 		var edges = input.Edges.Where(e => e.Source != e.Target && root.Nodes.ContainsKey(e.Source) && root.Nodes.ContainsKey(e.Target)).ToList();
 		if (edges.Count is < 3 or > 80 || root.Groups.Count == 0)
 			return false;
@@ -743,7 +712,7 @@ public static class HierarchicalLayout
 			for (var i = 0; i < edges.Count; i++)
 			{
 				var (a, b) = (C(edges[i].Source), C(edges[i].Target));
-				length += vertical ? Math.Abs(a.X - b.X) : Math.Abs(a.Y - b.Y);
+				length += Math.Abs(a.X - b.X);
 				for (var j = i + 1; j < edges.Count; j++)
 				{
 					var e = edges[j];
@@ -764,7 +733,7 @@ public static class HierarchicalLayout
 			if (group is null)
 			{
 				var r = root.Nodes[node!];
-				root.Nodes[node!] = vertical ? (r.X + by, r.Y, r.W, r.H) : (r.X, r.Y + by, r.W, r.H);
+				root.Nodes[node!] = (r.X + by, r.Y, r.W, r.H);
 				return;
 			}
 
@@ -774,10 +743,7 @@ public static class HierarchicalLayout
 			while (open.Count > 0)
 			{
 				var g = open.Pop();
-				if (vertical)
-					g.X += by;
-				else
-					g.Y += by;
+				g.X += by;
 				foreach (var c in g.Children)
 					open.Push(c);
 			}
@@ -786,7 +752,7 @@ public static class HierarchicalLayout
 		(double From, double To, double Start, double Size) Extent((GroupRect? Group, string? Node) item)
 		{
 			var (x, y, w, h) = item.Group is { } g ? (g.X, g.Y, g.W, g.H) : root.Nodes[item.Node!];
-			return vertical ? (y, y + h, x, w) : (x, x + w, y, h);
+			return (y, y + h, x, w);
 		}
 
 		var containers = new List<(GroupRect? Group, List<GroupRect> Children)> { (null, root.Groups) };
@@ -804,17 +770,14 @@ public static class HierarchicalLayout
 			foreach (var id in g.NodeIds.Where(root.Nodes.ContainsKey).ToList())
 			{
 				var r = root.Nodes[id];
-				Shift(null, id, 2 * (middle - (vertical ? r.X + (r.W / 2) : r.Y + (r.H / 2))));
+				Shift(null, id, 2 * (middle - (r.X + (r.W / 2))));
 			}
 
 			var open = new Stack<GroupRect>(g.Children);
 			while (open.Count > 0)
 			{
 				var c = open.Pop();
-				if (vertical)
-					c.X = (2 * middle) - c.X - c.W;
-				else
-					c.Y = (2 * middle) - c.Y - c.H;
+				c.X = (2 * middle) - c.X - c.W;
 				foreach (var child in c.Children)
 					open.Push(child);
 			}
