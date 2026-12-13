@@ -99,8 +99,9 @@ internal static class RequirementSvgRenderer
 			context.Styles.Colors
 		).WithTint(ds.TintStrength);
 
+		var uprights = SvgRenderer.Uprights(routes.Select(r => r.Points));
 		foreach (var route in routes)
-			AppendRelation(sb, ds, route, context.EdgeRadius);
+			AppendRelation(sb, ds, route, context.EdgeRadius, uprights);
 
 		foreach (var box in boxes.Values)
 			AppendBox(sb, ds, box, palette.Family(box.Name));
@@ -402,7 +403,7 @@ internal static class RequirementSvgRenderer
 		_ => null,
 	};
 
-	private static void AppendRelation(StringBuilder sb, DesignSystem ds, Route route, double cornerRadius)
+	private static void AppendRelation(StringBuilder sb, DesignSystem ds, Route route, double cornerRadius, List<SvgRenderer.Upright> uprights)
 	{
 		if (route.Points.Count < 2)
 			return;
@@ -415,7 +416,7 @@ internal static class RequirementSvgRenderer
 		MultilineUtils.AppendEscapedAttr(sb, route.Relation.Target.AsSpan());
 		_ = sb.Append("\" d=\"");
 		if (SvgRenderer.IsOrthogonal(route.Points))
-			SvgRenderer.BuildOrthogonalPath(sb, route.Points, cornerRadius);
+			SvgRenderer.BuildOrthogonalPath(sb, route.Points, cornerRadius, uprights);
 		else
 			SvgRenderer.BuildRoundedPath(sb, route.Points, cornerRadius);
 		_ = sb.Append("\" fill=\"none\" stroke=\"").Append(DesignSystem.EdgeColor).Append("\" stroke-width=\"").Append(ds.EdgeWidth).Append('"');

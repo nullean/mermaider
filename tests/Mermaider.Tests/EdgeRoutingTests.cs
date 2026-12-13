@@ -361,6 +361,41 @@ public class EdgeRoutingTests
 		g.Edges.Single(e => e.Source == "B" && e.Target == "D").Points.Should().HaveCount(4);
 	}
 
+	[Test]
+	public void An_ER_line_hops_over_the_line_it_crosses()
+	{
+		var svg = MermaidRenderer.RenderSvg(
+			"""
+			erDiagram
+			    DocumentationSet ||--|| TableOfContents : "toc"
+			    TableOfContents ||--o{ TocItem : "toc entries"
+			    TocItem ||--o{ TocItem : "children"
+			    NestedTocItem ||--|| TableOfContents : "toc.yml in folder"
+			    FileItem }o--|| Page : "file"
+			    FolderItem ||--o| IndexFileItem : "index"
+			    CrossLinkItem }o--|| CrossLinkUri : "crosslink"
+			    TocItem }o--o| Cta : "default_cta"
+			    DocumentationSet ||--o{ Substitution : "subs"
+			    DocumentationSet ||--o{ Cta : "cta"
+			    DocumentationSet }o--o| Cta : "default_cta"
+			    DocumentationSet ||--o{ CrossLinkDeclaration : "cross_links"
+			    CrossLinkDeclaration }o--|| Repository : "repository name"
+			    CrossLinkDeclaration }o--o| Registry : "registry:// prefix"
+			    DocumentationSet ||--o{ Redirect : "redirects.yml"
+			    DocumentationSet ||--o{ ApiDeclaration : "api"
+			    ApiDeclaration }o--|| Product : "product"
+			    DocumentationSet ||--o{ ReleaseNotesSubscription : "release_notes"
+			    ReleaseNotesSubscription }o--|| Product : "product"
+			    DocumentationSet }o--o{ Product : "products"
+			    DocumentationSet }o--o| CodexGroup : "codex.group"
+			    DocumentationSet ||--o{ FeatureToggle : "features"
+			    DocumentationSet ||--o{ HintSuppression : "suppress"
+			"""
+		);
+
+		svg.Should().Contain(" A5,5 0 0 ");
+	}
+
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
 	[Test]
 	public void Edges_arriving_on_one_side_do_not_share_a_port()

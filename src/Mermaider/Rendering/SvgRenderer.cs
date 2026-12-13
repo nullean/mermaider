@@ -58,7 +58,7 @@ internal static class SvgRenderer
 		foreach (var group in graph.Groups)
 			AppendGroupBody(sb, ds, group, palette, 0);
 
-		var uprights = Uprights(graph.Edges);
+		var uprights = Uprights(graph.Edges.Where(e => e.Style != EdgeStyle.Invisible).Select(e => e.Points));
 		foreach (var edge in graph.Edges)
 		{
 			if (edge.Style != EdgeStyle.Invisible)
@@ -315,17 +315,16 @@ internal static class SvgRenderer
 	internal readonly record struct Upright(double X, double Top, double Bottom);
 
 	private const double HopRadius = 5;
+	private const double SmallestHop = 2.5;
 
-	private static List<Upright> Uprights(IReadOnlyList<PositionedEdge> edges)
+	internal static List<Upright> Uprights(IEnumerable<IReadOnlyList<Point>> lines)
 	{
 		var list = new List<Upright>();
-		foreach (var edge in edges)
+		foreach (var points in lines)
 		{
-			if (edge.Style == EdgeStyle.Invisible)
-				continue;
-			for (var i = 1; i < edge.Points.Count; i++)
+			for (var i = 1; i < points.Count; i++)
 			{
-				var (a, b) = (edge.Points[i - 1], edge.Points[i]);
+				var (a, b) = (points[i - 1], points[i]);
 				if (Math.Abs(a.X - b.X) < 0.5 && Math.Abs(a.Y - b.Y) > 0.5)
 					list.Add(new Upright(a.X, Math.Min(a.Y, b.Y), Math.Max(a.Y, b.Y)));
 			}
@@ -335,35 +334,36 @@ internal static class SvgRenderer
 	}
 
 	// The little bridge mermaid.js draws where one line passes over another, so a crossing does not read as a junction. Only a
-	// horizontal run hops, and only where there is room between its corners (or its ends) for the whole arc.
-	private static void AppendHops(StringBuilder sb, Point from, Point to, List<Upright>? uprights)
+	// horizontal run hops. Close to its own corner the bridge shrinks to what fits.
+	internal static void AppendHops(StringBuilder sb, Point from, Point to, List<Upright>? uprights)
 	{
-		if (uprights is null || Math.Abs(from.Y - to.Y) > 0.5 || Math.Abs(to.X - from.X) < (HopRadius * 2) + 4)
+		if (uprights is null || Math.Abs(from.Y - to.Y) > 0.5 || Math.Abs(to.X - from.X) < SmallestHop * 2)
 			return;
 
 		var y = from.Y;
-		var lo = Math.Min(from.X, to.X) + HopRadius + 2;
-		var hi = Math.Max(from.X, to.X) - HopRadius - 2;
+		var lo = Math.Min(from.X, to.X);
+		var hi = Math.Max(from.X, to.X);
 		var heading = Math.Sign(to.X - from.X);
-		var done = double.NaN;
+		var drawnTo = from.X;
 		var crossed = uprights.Where(u => u.X > lo && u.X < hi && y > u.Top + 0.5 && y < u.Bottom - 0.5).Select(u => u.X).OrderBy(x => x * heading);
 		foreach (var x in crossed)
 		{
-			// lines bunched closer than a hop share one
-			if (Math.Abs(x - done) < HopRadius * 2)
+			// lines bunched closer than a bridge share one
+			var radius = Math.Min(HopRadius, Math.Min((x - drawnTo) * heading, (to.X - x) * heading));
+			if (radius < SmallestHop)
 				continue;
-			done = x;
+			drawnTo = x + (heading * radius);
 			_ = sb
 				.Append(" L")
-				.Append(x - (heading * HopRadius))
+				.Append(x - (heading * radius))
 				.Append(',')
 				.Append(y)
 				.Append(" A")
-				.Append(HopRadius)
+				.Append(radius)
 				.Append(',')
-				.Append(HopRadius)
+				.Append(radius)
 				.Append(heading > 0 ? " 0 0 1 " : " 0 0 0 ")
-				.Append(x + (heading * HopRadius))
+				.Append(x + (heading * radius))
 				.Append(',')
 				.Append(y);
 		}
