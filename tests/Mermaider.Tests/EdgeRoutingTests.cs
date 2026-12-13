@@ -650,6 +650,144 @@ public class EdgeRoutingTests
 		ends.Zip(ends.Skip(1), (a, b) => b - a).Should().OnlyContain(d => d >= 12);
 	}
 
+	// Groups trade places, or mirror their contents, when that lets lines cross less.
+	[Test]
+	public void Neighbouring_groups_are_ordered_to_cross_less()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    subgraph SRV_A["Server A (zone one)"]
+			        subgraph SCH_A1["Schema A1"]
+			            T1[("TABLE_A1_AGGREGATE<br/>TABLE")]
+			            T2[("TABLE_A1_DESCRIPTION<br/>TABLE")]
+			            T3[("TABLE_A1_PERIOD<br/>TABLE")]
+			        end
+			        subgraph SCH_B1["Schema B1"]
+			            P1["PROC_B1_META<br/>PROCEDURE"]
+			            P2["PROC_B1_AGGREGATE<br/>PROCEDURE"]
+			            S1["SYN_A1_*<br/>SYNONYMS → A1"]
+			            S2["SYN_B1_*<br/>SYNONYMS → SRV_B@LNK"]
+			        end
+			    end
+
+			    subgraph SRV_B["Server B (zone two)"]
+			        subgraph SCH_A2["Schema A2"]
+			            TW1[("TABLE_A2_AGGREGATE<br/>TABLE")]
+			            TW2[("TABLE_A2_PERIOD<br/>TABLE")]
+			            PW1["PROC_A2_AGGREGATE<br/>PROCEDURE"]
+			        end
+			        subgraph SCH_C2["Schema C2"]
+			            E1[("TABLE_C2_AGGREGATE<br/>TABLE")]
+			            E2[("TABLE_C2_DESCRIPTION<br/>TABLE")]
+			            E3[("VIEW_C2_*<br/>VIEWS")]
+			            E4[("VIEW_C2_LEVELS<br/>VIEW")]
+			        end
+			        subgraph SCH_B2["Schema B2"]
+			            SW["VIS_C2_*<br/>SYNONYMS → C2"]
+			        end
+			    end
+
+			    subgraph APPS["Applications"]
+			        APP_X["Application X<br/>(source)"]
+			        APP_Y["Application Y<br/>(web)"]
+			        APP_Z["Process Z<br/>(transfer)"]
+			        APP_W["Portal W<br/>(website)"]
+			        RPT_1["Reports<br/>(site one)"]
+			        RPT_2["Reports<br/>(site two)"]
+			    end
+
+			    APP_X -->|"Step 1"| T1
+			    APP_X --> T2
+			    APP_X --> T3
+
+			    T1 --> S1
+			    S1 --> P1
+			    S1 --> P2
+			    P1 -->|"Step 3a"| S2
+			    P2 -->|"Step 3b"| S2
+			    S2 -->|"@SRV_B.LNK"| TW1
+			    S2 -->|"@SRV_B.LNK"| TW2
+
+			    APP_Y -->|"triggers"| P1
+			    APP_Y -->|"triggers"| P2
+
+			    TW1 --> PW1
+			    PW1 -->|"Step 4"| E1
+
+			    APP_Z -->|"triggers"| PW1
+
+			    E1 --> SW
+			    E2 --> SW
+			    E3 --> SW
+			    SW --> APP_W
+
+			    TW1 --> RPT_1
+			    TW2 --> RPT_1
+			    E1 --> RPT_2
+			    E3 --> RPT_2
+			    E4 --> RPT_2
+			"""
+		);
+
+		Crossings(g).Should().BeLessThanOrEqualTo(14);
+	}
+
+	// A reordering that looks shorter but draws worse is not taken.
+	[Test]
+	public void A_reordering_that_draws_worse_is_not_taken()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    subgraph web[Web]
+			        w1[Frontend]
+			        w2[BFF]
+			    end
+			    subgraph svc[Services]
+			        s1[Orders]
+			        s2[Billing]
+			        s3[Catalog]
+			    end
+			    subgraph infra[Infrastructure]
+			        auth[Auth]
+			        q[(Queue)]
+			        log[Logging]
+			    end
+			    w1 --> w2
+			    w2 --> s1
+			    w2 --> s3
+			    s1 --> s2
+			    s1 --> q
+			    s2 --> q
+			    w2 --> auth
+			    s1 --> auth
+			    s2 --> auth
+			    s3 --> auth
+			    s1 --> log
+			    s2 --> log
+			    s3 --> log
+			    w2 --> log
+			"""
+		);
+
+		Crossings(g).Should().BeLessThanOrEqualTo(5);
+	}
+
+	private static int Crossings(PositionedGraph g)
+	{
+		var runs = g.Edges.SelectMany(e => e.Points.Zip(e.Points.Skip(1), (a, b) => (A: a, B: b))).ToList();
+		var upright = runs.Where(r => Math.Abs(r.A.X - r.B.X) < 0.5).ToList();
+		return runs.Where(r => Math.Abs(r.A.Y - r.B.Y) < 0.5).Sum(
+			h => upright.Count(
+				v => v.A.X > Math.Min(h.A.X, h.B.X) + 0.5 && v.A.X < Math.Max(h.A.X, h.B.X) - 0.5 && h.A.Y > Math.Min(v.A.Y, v.B.Y) + 0.5 && h.A.Y < Math.Max(
+					v.A.Y,
+					v.B.Y
+				) - 0.5
+			)
+		);
+	}
+
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
 	[Test]
 	public void Edges_arriving_on_one_side_do_not_share_a_port()

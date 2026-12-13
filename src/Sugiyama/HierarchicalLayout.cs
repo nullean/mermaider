@@ -34,6 +34,36 @@ public static class HierarchicalLayout
 
 	public static LayoutResult Compute(LayoutGraph input, LayoutOptions options)
 	{
+		var reordered = Arrange(input, options, reorder: true, out var changed);
+		if (!changed)
+			return reordered;
+
+		// reordering groups is chosen on straight lines; only the routed drawing says whether it helped
+		var asRanked = Arrange(input, options, reorder: false, out _);
+		return Cost(reordered) <= Cost(asRanked) ? reordered : asRanked;
+	}
+
+	// what a reader pays for in a drawing: a crossing costs as much as a few turns
+	private static int Cost(LayoutResult result)
+	{
+		const int perCrossing = 4;
+		var runs = result.Edges.SelectMany(e => e.Points.Zip(e.Points.Skip(1), (a, b) => (A: a, B: b))).ToList();
+		var level = runs.Where(r => Math.Abs(r.A.Y - r.B.Y) < 0.5).ToList();
+		var upright = runs.Where(r => Math.Abs(r.A.X - r.B.X) < 0.5).ToList();
+		var crossings = level.Sum(
+			h => upright.Count(
+				v => v.A.X > Math.Min(h.A.X, h.B.X) + 0.5 && v.A.X < Math.Max(h.A.X, h.B.X) - 0.5 && h.A.Y > Math.Min(v.A.Y, v.B.Y) + 0.5 && h.A.Y < Math.Max(
+					v.A.Y,
+					v.B.Y
+				) - 0.5
+			)
+		);
+		return (perCrossing * crossings) + result.Edges.Sum(e => Math.Max(0, e.Points.Count - 2));
+	}
+
+	private static LayoutResult Arrange(LayoutGraph input, LayoutOptions options, bool reorder, out bool changed)
+	{
+		changed = false;
 		var nodeById = input.Nodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
 
 		// node -> ancestor subgraph path (first wins for overlapping membership)
@@ -264,7 +294,8 @@ public static class HierarchicalLayout
 		if (input.Subgraphs.Count > 0)
 		{
 			ReduceCrossingsBySwaps(root.Nodes, input, PathOf);
-			if (ReorderGroups(root, input))
+			changed = reorder && ReorderGroups(root, input);
+			if (changed)
 				ReduceCrossingsBySwaps(root.Nodes, input, PathOf);
 			CentreFansUnderParents(root.Nodes, root.Groups, input, options);
 			ClearGroupShadows(root.Nodes, root.Groups, input, options);
