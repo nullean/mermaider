@@ -857,6 +857,8 @@ internal static class FlowEdgeRouter
 		SlideRuns();
 		RoomForLabels();
 		FlattenEnds();
+		SpreadLanes(true);
+		SpreadLanes(false);
 		OffTheBorders();
 
 		// Ports on one side of a box are handed out before the lines are routed, so two lines can end up in the wrong order and
@@ -1108,6 +1110,97 @@ internal static class FlowEdgeRouter
 			}
 
 			return null;
+		}
+
+		// Lines that share the gap between two columns (or rows) of boxes stand evenly in it. Where some are bunched they spread
+		// out, keeping their order, so that none crosses another it did not already cross.
+		void SpreadLanes(bool upright)
+		{
+			const double comfortable = 16, widest = 24;
+			var columns = new List<(double Lo, double Hi)>();
+			foreach (var (lo, hi) in boxes.Select(b => upright ? (b.X, b.Right) : (b.Y, b.Bottom)).OrderBy(b => b.Item1))
+			{
+				if (columns.Count > 0 && lo <= columns[^1].Hi)
+					columns[^1] = (columns[^1].Lo, Math.Max(columns[^1].Hi, hi));
+				else
+					columns.Add((lo, hi));
+			}
+
+			for (var c = 0; c + 1 < columns.Count; c++)
+			{
+				var (from, to) = (columns[c].Hi + MinEnd, columns[c + 1].Lo - MinEnd);
+				var runs = new List<(Plan Plan, int Run, double At)>();
+				foreach (var p in plans.Where(p => p.Fixed is null).OrderBy(p => p.Edge.Index))
+				{
+					var pts = polylines[p.Edge.Index];
+					for (var k = 1; k + 2 < pts.Count; k++)
+					{
+						if (Vertical(pts[k], pts[k + 1]) != upright)
+							continue;
+						var at = upright ? pts[k].X : pts[k].Y;
+						if (at > columns[c].Hi && at < columns[c + 1].Lo)
+							runs.Add((p, k, at));
+					}
+				}
+
+				var lanes = runs.Select(r => Math.Round(r.At)).Distinct().OrderBy(a => a).ToList();
+				if (lanes.Count < 2 || to - from < lanes.Count)
+					continue;
+				var tightest = Enumerable.Range(1, lanes.Count - 1).Min(i => lanes[i] - lanes[i - 1]);
+				var pitch = Math.Min(widest, (to - from) / (lanes.Count - 1));
+				if (tightest >= comfortable || pitch <= tightest + 1)
+					continue;
+				var first = ((from + to) / 2) - (pitch * (lanes.Count - 1) / 2);
+
+				var before = runs.Select(r => r.Plan.Edge.Index).Distinct().ToDictionary(i => i, i => polylines[i]);
+				var crossed = before.Keys.Sum(i => CrossCount(i, polylines[i]));
+				var covered = CoveredLabels();
+				foreach (var (plan, k, at) in runs)
+				{
+					var target = first + (pitch * lanes.IndexOf(Math.Round(at)));
+					var moved = polylines[plan.Edge.Index].ToList();
+					moved[k] = upright ? new LayoutPoint(target, moved[k].Y) : new LayoutPoint(moved[k].X, target);
+					moved[k + 1] = upright ? new LayoutPoint(target, moved[k + 1].Y) : new LayoutPoint(moved[k + 1].X, target);
+					polylines[plan.Edge.Index] = moved;
+				}
+
+				var fine = before.Keys.Sum(i => CrossCount(i, polylines[i])) <= crossed && CoveredLabels().IsSubsetOf(covered) && runs.All(
+					r => Sound(r.Plan, before[r.Plan.Edge.Index], polylines[r.Plan.Edge.Index])
+				);
+				if (fine)
+					continue;
+				foreach (var (i, pts) in before)
+					polylines[i] = pts;
+			}
+		}
+
+		// labels that would end up with another line through them, placed as they will be drawn
+		HashSet<int> CoveredLabels()
+		{
+			var segs = polylines
+				.Values
+				.SelectMany(pts => Enumerable.Range(0, pts.Count - 1).Select(i => new Seg(pts[i].X, pts[i].Y, pts[i + 1].X, pts[i + 1].Y)))
+				.ToList();
+			var placed = new List<(double X0, double Y0, double X1, double Y1)>();
+			var covered = new HashSet<int>();
+			foreach (var p in plans.Where(p => p.Edge.LabelW > 0))
+			{
+				var pts = polylines[p.Edge.Index];
+				if (PlaceLabel(pts, p.Edge, boxes, groups, placed, segs, p.Fixed is not null ? p.Edge.HintLabel : null) is not { } at)
+					continue;
+				// a line that only grazes the edge of the pill does not count
+				var (hw, hh) = ((p.Edge.LabelW / 2) - 3, (p.Edge.LabelH / 2) - 3);
+				var struck = polylines.Any(
+					other => other.Key != p.Edge.Index && Enumerable.Range(0, other.Value.Count - 1).Any(
+						i => Math.Max(other.Value[i].X, other.Value[i + 1].X) > at.X - hw && Math.Min(other.Value[i].X, other.Value[i + 1].X) < at.X +
+							hw && Math.Max(other.Value[i].Y, other.Value[i + 1].Y) > at.Y - hh && Math.Min(other.Value[i].Y, other.Value[i + 1].Y) < at.Y + hh
+					)
+				);
+				if (struck)
+					_ = covered.Add(p.Edge.Index);
+			}
+
+			return covered;
 		}
 
 		// A run lying along a group's border reads as part of the frame: it moves clear, inwards or outwards.

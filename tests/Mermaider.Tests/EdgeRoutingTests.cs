@@ -525,6 +525,105 @@ public class EdgeRoutingTests
 		crossings.Should().BeEmpty();
 	}
 
+	// Lines that share the space between two columns stand apart in it instead of bunching.
+	[Test]
+	public void Lanes_between_two_columns_are_spread_out()
+	{
+		var g = Layout(
+			"""
+			flowchart LR
+			    subgraph Reference["Reference data (config/)"]
+			        Catalog["Products, versioning systems"]
+			    end
+			    subgraph Sources["Sources"]
+			        Repo["Repositories (Git)"]
+			    end
+			    subgraph Authoring["Authoring (in each repository)"]
+			        DocSet["Documentation sets"]
+			        OpenApi["OpenAPI specs"]
+			        Changelog["Changelog entries"]
+			    end
+			    subgraph Build["Build"]
+			        Isolated["Isolated build"]
+			        Assembler["Assembler build"]
+			        Codex["Codex build"]
+			    end
+			    subgraph Outputs["Outputs"]
+			        Site["HTML sites"]
+			        Links["Link graph"]
+			        SpecIndex["OpenAPI repository"]
+			        Search["Search indices"]
+			        Notes["Release note bundles"]
+			    end
+			    Catalog --> DocSet
+			    Repo --> DocSet
+			    Repo --> OpenApi
+			    Repo --> Changelog
+			    OpenApi -->|"published per version"| SpecIndex
+			    OpenApi -.->|"api: local spec"| DocSet
+			    DocSet -.->|"api: spec + repository"| SpecIndex
+			    SpecIndex --> Isolated
+			    SpecIndex --> Assembler
+			    DocSet --> Isolated
+			    DocSet --> Assembler
+			    DocSet --> Codex
+			    Isolated --> Links
+			    Links --> Assembler
+			    Links --> Codex
+			    Assembler --> Site
+			    Codex --> Site
+			    Isolated --> Site
+			    Assembler --> Search
+			    Changelog --> Notes
+			    Notes --> Site
+			"""
+		);
+
+		var from = g.Nodes.Where(n => n.Id is "Isolated" or "Assembler" or "Codex").Max(n => n.X + n.Width);
+		var to = g.Nodes.Where(n => n.Id is "Links" or "SpecIndex" or "Search" or "Notes").Min(n => n.X);
+		var lanes = g
+			.Edges
+			.SelectMany(e => Enumerable.Range(1, Math.Max(0, e.Points.Count - 3)).Select(i => (A: e.Points[i], B: e.Points[i + 1])))
+			.Where(r => Math.Abs(r.A.X - r.B.X) < 0.5 && r.A.X > from && r.A.X < to)
+			.Select(r => Math.Round(r.A.X))
+			.Distinct()
+			.Order()
+			.ToList();
+
+		lanes.Count.Should().BeGreaterThan(3);
+		lanes.Zip(lanes.Skip(1), (a, b) => b - a).Min().Should().BeGreaterThanOrEqualTo(15);
+	}
+
+	// A gap between two ranks grows to hold a lane for each line that turns in it.
+	[Test]
+	public void A_busy_gap_between_ranks_grows_to_hold_its_lanes()
+	{
+		var g = Layout(
+			"""
+			flowchart TB
+			    user((User)) --> lb[Load balancer]
+			    subgraph app[Application]
+			        web[Web] --> api[API]
+			        api --> jobs[Jobs]
+			    end
+			    subgraph store[Storage]
+			        db[(Postgres)]
+			        obj[(Objects)]
+			    end
+			    lb --> web
+			    api --> db
+			    jobs --> obj
+			    jobs --> mail[Mailer]
+			    mail --> user
+			"""
+		);
+
+		var mail = g.Nodes.Single(n => n.Id == "mail");
+		var db = g.Nodes.Single(n => n.Id == "db");
+
+		(db.Y - (mail.Y + mail.Height)).Should().BeGreaterThanOrEqualTo(36);
+	}
+
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
 	[Test]
 	public void Edges_arriving_on_one_side_do_not_share_a_port()

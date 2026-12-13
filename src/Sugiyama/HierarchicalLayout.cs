@@ -269,6 +269,9 @@ public static class HierarchicalLayout
 		}
 		var moved = root.Nodes.Where(kv => before[kv.Key] != kv.Value).Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
 
+		if (input.Subgraphs.Count > 0)
+			RoomForLanes(root, input);
+
 		var pad = options.Padding;
 		var abs = new List<FlowEdgeRouter.Box>();
 		foreach (var (id, r) in root.Nodes)
@@ -899,6 +902,74 @@ public static class HierarchicalLayout
 				Visit(id);
 		}
 		return comp;
+	}
+
+	// A gap between two ranks needs a lane for every line that turns in it. Where it is too narrow for that, everything beyond it
+	// moves along the flow by the difference, which keeps every order and alignment as it was.
+	private static void RoomForLanes(Placed root, LayoutGraph input)
+	{
+		const double pitch = 12;
+		var across = input.Direction is LayoutDirection.LR or LayoutDirection.RL;
+
+		double Start((double X, double Y, double W, double H) r) => across ? r.X : r.Y;
+
+		double End((double X, double Y, double W, double H) r) => across ? r.X + r.W : r.Y + r.H;
+
+		double Centre((double X, double Y, double W, double H) r) => across ? r.Y + (r.H / 2) : r.X + (r.W / 2);
+
+		var gaps = new List<(double From, double Extra)>();
+		var reached = double.NaN;
+		foreach (var r in root.Nodes.Values.OrderBy(Start))
+		{
+			if (Start(r) > reached)
+			{
+				var (from, to) = (reached, Start(r));
+				var turning = input.Edges.Count(
+					e => root.Nodes.TryGetValue(e.Source, out var a) && root.Nodes.TryGetValue(e.Target, out var b) && Math.Abs(Centre(a) - Centre(b)) > 1 &&
+						((End(a) <= from + 0.5 && Start(b) >= to - 0.5) || (End(b) <= from + 0.5 && Start(a) >= to - 0.5))
+				);
+				var extra = ((turning + 1) * pitch) - (to - from);
+				if (extra > 0)
+					gaps.Add((from, extra));
+			}
+
+			reached = double.IsNaN(reached) ? End(r) : Math.Max(reached, End(r));
+		}
+
+		if (gaps.Count == 0)
+			return;
+
+		double Moved(double at) => at + gaps.Where(g => at > g.From + 0.5).Sum(g => g.Extra);
+
+		(double X, double Y) Point(double x, double y) => across ? (Moved(x), y) : (x, Moved(y));
+
+		foreach (var id in root.Nodes.Keys.ToList())
+		{
+			var r = root.Nodes[id];
+			var (x, y) = Point(r.X, r.Y);
+			root.Nodes[id] = (x, y, r.W, r.H);
+		}
+
+		void Stretch(GroupRect g)
+		{
+			var (x0, y0) = Point(g.X, g.Y);
+			var (x1, y1) = Point(g.X + g.W, g.Y + g.H);
+			(g.X, g.Y, g.W, g.H) = (x0, y0, x1 - x0, y1 - y0);
+			foreach (var c in g.Children)
+				Stretch(c);
+		}
+
+		foreach (var g in root.Groups)
+			Stretch(g);
+
+		foreach (var key in root.Hints.Keys.ToList())
+		{
+			var (points, label) = root.Hints[key];
+			root.Hints[key] =
+				(points.Select(p => Point(p.X, p.Y)).Select(p => new LayoutPoint(p.X, p.Y)).ToList(), label is { } l
+					? new LayoutPoint(Point(l.X, l.Y).X, Point(l.X, l.Y).Y)
+					: null);
+		}
 	}
 
 	private static GroupRect Shift(GroupRect g, double dx, double dy)
