@@ -1,8 +1,8 @@
 Layer 0: Checkout, Vocab
 Layer 1: DocSet
-Layer 2: Content, Toc
+Layer 2: Toc, Content
 Layer 3: Nav
-Layer 4: Bundles, OpenApiRepo, LinkReg
+Layer 4: LinkReg, OpenApiRepo, Bundles
 Layer 5: Html, Manifest, Redirects, State
 Groups:
 - Inputs (layer=0 order=0) members=[Checkout, Vocab]
@@ -12,21 +12,21 @@ Groups:
 Edges:
   Bundles --release_notes--> Content [Left->Right] [L D L]
   Checkout ----> DocSet [Right->Left] [R D R]
-  Content ----> Nav [Right->Left] [R D R]
-  DocSet ----> Content [Right->Left] [R]
+  Content ----> Nav [Right->Left] [R U R]
+  DocSet ----> Content [Right->Left] [R D R]
   DocSet ----> Redirects [Right->Left] [R D R]
-  DocSet ----> Toc [Right->Left] [R D R]
-  LinkReg --cross_links--> Content [Left->Right] [L U L]
-  Manifest --published on push--> LinkReg [Left->Right] [L D L]
+  DocSet ----> Toc [Right->Left] [R U R]
+  LinkReg --cross_links--> Content [Left->Right] [L D L]
+  Manifest --published on push--> LinkReg [Left->Right] [L U L]
   Nav ----> Html [Right->Left] [R D R U R]
   Nav ----> Manifest [Right->Left] [R D R U R]
-  OpenApiRepo --api--> Content [Left->Right] [L]
-  Toc ----> Nav [Right->Left] [R U R]
+  OpenApiRepo --api--> Content [Left->Right] [L D L]
+  Toc ----> Nav [Right->Left] [R D R]
   Vocab ----> DocSet [Right->Left] [R U R]
 Ports:
-  Content Right: edge0,edge10,edge2,edge6
+  Content Right: edge10,edge6,edge2,edge0
   DocSet Left: edge1,edge12
-  DocSet Right: edge3,edge4,edge5
+  DocSet Right: edge5,edge4,edge3
   Manifest Left: edge7,edge9
-  Nav Left: edge2,edge11
-  Nav Right: edge9,edge8
+  Nav Left: edge11,edge2
+  Nav Right: edge8,edge9

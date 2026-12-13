@@ -55,15 +55,15 @@
   <path d="M435.1719999999999,1118.9 L435.1719999999999,1102.9 Q435.1719999999999,1090.9 447.1719999999999,1090.9 L1158.706,1090.9 Q1170.706,1090.9 1170.706,1102.9 L1170.706,1118.9 Z" fill="color-mix(in srgb, #bab0ac 22%, var(--bg))" />
   <line x1="435.1719999999999" y1="1118.9" x2="1170.706" y2="1118.9" stroke="color-mix(in srgb, #bab0ac 42%, var(--bg))" stroke-width="1.25" />
 </g>
-<path class="edge" data-from="navYml" data-to="v1Nav" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M626,114 L626,246.72500000000002 Q626,254.72500000000002 618,254.72500000000002 L255,254.72500000000002 Q247,254.72500000000002 247,262.725 L247,308.5" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
-<path class="edge" data-from="navV2Yml" data-to="v1Nav" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M815.5,114 L815.5,270.725 Q815.5,278.725 807.5,278.725 L404.5,278.725 Q396.5,278.725 396.5,286.725 L396.5,308.5" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
-<path class="edge" data-from="repoCheckouts" data-to="v1Nav" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M1007.5,169 L1007.5,294.725 Q1007.5,302.725 999.5,302.725 L549.3875,302.725 Q546.5,302.725 546.5,305.6125 L546.5,308.5" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
+<path class="edge" data-from="navYml" data-to="v1Nav" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M833.5,114 L833.5,282.725 Q833.5,290.725 825.5,290.725 L794.5,290.725 A5,5 0 0 0 784.5,290.725 L551.5,290.725 A5,5 0 0 0 541.5,290.725 L404.5,290.725 Q396.5,290.725 396.5,298.725 L396.5,308.5" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
+<path class="edge" data-from="navV2Yml" data-to="v1Nav" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M644,114 L644,258.725 Q644,266.725 636,266.725 L551.5,266.725 A5,5 0 0 0 541.5,266.725 L255,266.725 Q247,266.725 247,274.725 L247,308.5" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
+<path class="edge" data-from="repoCheckouts" data-to="v1Nav" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M520.2529166666668,120.4 L538.5,120.4 Q546.5,120.4 546.5,128.4 L546.5,308.5" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
 <path class="edge" data-from="v1Nav" data-to="valV1" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M396.5,557.5 L396.5,569.5 Q396.5,577.5 388.5,577.5 L305,577.5 Q297,577.5 297,585.5 L297,597.45" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
-<path class="edge" data-from="v1Nav" data-to="fileLookup" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M258.66333333333336,425 L258.66333333333336,473" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
-<path class="edge" data-from="fileLookup" data-to="relLinks" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M396.22133333333335,503.24999999999994 L590,503.24999999999994 Q598,503.24999999999994 598,511.24999999999994 L598,844.175 Q598,852.175 590,852.175 L551,852.175 Q543,852.175 543,860.175 L543,874" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
-<path class="edge" data-from="valV1" data-to="relLinks" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="both pass" d="M297,774.25 L297,828.175 L297,828.175 L297,874" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
-<path class="edge" data-from="repoCheckouts" data-to="relLinks" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label=".md source files" d="M1076,169 L1076,820.175 Q1076,828.175 1068,828.175 L797.5,828.175 Q789.5,828.175 789.5,836.175 L789.5,874" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
-<path class="edge" data-from="assemblerYml" data-to="pathProvider" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="nav-v2 flag" d="M414,132.5 L414,222.72500000000002 Q414,230.72500000000002 422,230.72500000000002 L621,230.72500000000002 A5,5 0 0 1 631,230.72500000000002 L810.5,230.72500000000002 A5,5 0 0 1 820.5,230.72500000000002 L1002.5,230.72500000000002 A5,5 0 0 1 1012.5,230.72500000000002 L1071,230.72500000000002 A5,5 0 0 1 1081,230.72500000000002 L1115.25572,230.72500000000002 Q1123.25572,230.72500000000002 1123.25572,238.72500000000002 L1123.25572,1090.9" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
+<path class="edge" data-from="v1Nav" data-to="fileLookup" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M534.6973333333332,425 L534.6973333333332,473" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
+<path class="edge" data-from="fileLookup" data-to="relLinks" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M534.5,533.5 L534.5,569.5 Q534.5,577.5 542.5,577.5 L591,577.5 Q599,577.5 599,585.5 L599,832 Q599,840 591,840 L551,840 Q543,840 543,848 L543,874" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
+<path class="edge" data-from="valV1" data-to="relLinks" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="both pass" d="M297,774.25 L297,824 L297,824 L297,874" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
+<path class="edge" data-from="repoCheckouts" data-to="relLinks" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label=".md source files" d="M452,169 L452,234.72500000000002 Q452,242.72500000000002 460,242.72500000000002 L541.5,242.72500000000002 A5,5 0 0 1 551.5,242.72500000000002 L639,242.72500000000002 A5,5 0 0 1 649,242.72500000000002 L781.5,242.72500000000002 Q789.5,242.72500000000002 789.5,250.72500000000002 L789.5,874" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
+<path class="edge" data-from="assemblerYml" data-to="pathProvider" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="nav-v2 flag" d="M1045.5,132.5 L1045.5,1090.9" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
 <path class="edge" data-from="relLinks" data-to="pathProvider" data-style="solid" data-arrow-start="false" data-arrow-end="true" d="M543,1051 L543,1066.9 Q543,1074.9 551,1074.9 L672.5,1074.9 Q680.5,1074.9 680.5,1082.9 L680.5,1090.9" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-end="url(#m1814eb8b-mk-arrow)" />
 <text x="303.36" y="30" text-anchor="start" font-size="var(--fs-s)" font-weight="600" fill="color-mix(in srgb, #f28e2b 44%, var(--fg))" dy="4.9">Inputs</text>
 <text x="109.11" y="322.65" text-anchor="start" font-size="var(--fs-s)" font-weight="600" fill="color-mix(in srgb, #76b7b2 44%, var(--fg))" dy="4.9">Navigation Assembly</text>
@@ -71,48 +71,48 @@
 <text x="62.51" y="888.1" text-anchor="start" font-size="var(--fs-s)" font-weight="600" fill="color-mix(in srgb, #9c755f 44%, var(--fg))" dy="4.9">Content Processing — per file</text>
 <text x="447.17" y="1104.9" text-anchor="start" font-size="var(--fs-s)" font-weight="600" fill="color-mix(in srgb, #bab0ac 44%, var(--fg))" dy="4.9">Output</text>
 <g class="edge-label" data-from="valV1" data-to="relLinks" data-label="both pass">
-  <rect x="261.766" y="790.2875" width="70.46799999999999" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="297" y="801.09" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">both pass</text>
+  <rect x="261.766" y="788.2" width="70.46799999999999" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="297" y="799" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">both pass</text>
 </g>
 <g class="edge-label" data-from="repoCheckouts" data-to="relLinks" data-label=".md source files">
-  <rect x="882.126" y="817.375" width="101.24799999999999" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="932.75" y="828.18" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">.md source files</text>
+  <rect x="738.876" y="823.2750000000001" width="101.24799999999999" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="789.5" y="834.08" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">.md source files</text>
 </g>
 <g class="edge-label" data-from="assemblerYml" data-to="pathProvider" data-label="nav-v2 flag">
-  <rect x="1084.9437200000002" y="654.0125" width="76.624" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="1123.26" y="664.81" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">nav-v2 flag</text>
+  <rect x="1007.188" y="604.9000000000001" width="76.624" height="21.6" rx="10.8" ry="10.8" fill="var(--bg)" stroke="var(--_line)" stroke-width="1.5" /> <text x="1045.5" y="615.7" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="var(--_text)" dy="4.2">nav-v2 flag</text>
 </g>
 <g class="node" data-id="assemblerYml" data-label="assembler.yml
 env config · feature flags" data-shape="rectangle">
-  <rect x="315.3609166666666" y="72" width="196.912" height="60.4" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
-  <text x="413.82" y="102.2" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)"><tspan x="413.82" dy="-4.2">assembler.yml</tspan><tspan x="413.82" dy="18.2">env config · feature flags</tspan></text>
+  <rect x="947.1549166666666" y="72" width="196.912" height="60.4" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
+  <text x="1045.61" y="102.2" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)"><tspan x="1045.61" dy="-4.2">assembler.yml</tspan><tspan x="1045.61" dy="18.2">env config · feature flags</tspan></text>
 </g>
 <g class="node" data-id="navYml" data-label="navigation.yml" data-shape="rectangle">
-  <rect x="560.2729166666666" y="72" width="131.476" height="42.2" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
-  <text x="626.01" y="93.1" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)" dy="4.9">navigation.yml</text>
+  <rect x="767.6789166666667" y="72" width="131.476" height="42.2" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
+  <text x="833.42" y="93.1" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)" dy="4.9">navigation.yml</text>
 </g>
 <g class="node" data-id="navV2Yml" data-label="navigation-v2.yml" data-shape="rectangle">
-  <rect x="739.7489166666667" y="72" width="151.426" height="42.2" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
-  <text x="815.46" y="93.1" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)" dy="4.9">navigation-v2.yml</text>
+  <rect x="568.2529166666668" y="72" width="151.426" height="42.2" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
+  <text x="643.97" y="93.1" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)" dy="4.9">navigation-v2.yml</text>
 </g>
 <g class="node" data-id="repoCheckouts" data-label="Repo checkouts
 docset.yml / docset-v2.yml
 toc.yml / toc-v2.yml
 content .md files" data-shape="rectangle">
-  <rect x="939.1749166666666" y="72" width="204.89199999999997" height="96.8" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
-  <text x="1041.62" y="120.4" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)"><tspan x="1041.62" dy="-22.4">Repo checkouts</tspan><tspan x="1041.62" dy="18.2">docset.yml / docset-v2.yml</tspan><tspan x="1041.62" dy="18.2">toc.yml / toc-v2.yml</tspan><tspan x="1041.62" dy="18.2">content .md files</tspan></text>
+  <rect x="315.36091666666687" y="72" width="204.89199999999997" height="96.8" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
+  <text x="417.81" y="120.4" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)"><tspan x="417.81" dy="-22.4">Repo checkouts</tspan><tspan x="417.81" dy="18.2">docset.yml / docset-v2.yml</tspan><tspan x="417.81" dy="18.2">toc.yml / toc-v2.yml</tspan><tspan x="417.81" dy="18.2">content .md files</tspan></text>
 </g>
 <g class="node" data-id="v1Nav" data-label="V1 SiteNavigation
 + V1 NavigationTocMappings" data-shape="rectangle">
-  <rect x="147.04033333333336" y="364.65" width="223.24599999999998" height="60.4" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
-  <text x="258.66" y="394.85" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)"><tspan x="258.66" dy="-4.2">V1 SiteNavigation</tspan><tspan x="258.66" dy="18.2">+ V1 NavigationTocMappings</tspan></text>
+  <rect x="423.07433333333313" y="364.65" width="223.24599999999998" height="60.4" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
+  <text x="534.7" y="394.85" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)"><tspan x="534.7" dy="-4.2">V1 SiteNavigation</tspan><tspan x="534.7" dy="18.2">+ V1 NavigationTocMappings</tspan></text>
 </g>
 <g class="node" data-id="fileLookup" data-label="NavigationDocumentationFileLookup
 file path → output URL" data-shape="rectangle">
-  <rect x="121.1053333333334" y="473.04999999999995" width="275.11599999999993" height="60.4" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
-  <text x="258.66" y="503.25" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)"><tspan x="258.66" dy="-4.2">NavigationDocumentationFileLookup</tspan><tspan x="258.66" dy="18.2">file path → output URL</tspan></text>
+  <rect x="397.13933333333335" y="473.04999999999995" width="275.11599999999993" height="60.4" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
+  <text x="534.7" y="503.25" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)"><tspan x="534.7" dy="-4.2">NavigationDocumentationFileLookup</tspan><tspan x="534.7" dy="18.2">file path → output URL</tspan></text>
 </g>
 <g class="node" data-id="v2Nav" data-label="V2 SiteNavigationV2
 + V2 NavigationTocMappings" data-shape="rectangle">
-  <rect x="444.22133333333335" y="364.65" width="228.03399999999993" height="60.4" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
-  <text x="558.24" y="394.85" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)"><tspan x="558.24" dy="-4.2">V2 SiteNavigationV2</tspan><tspan x="558.24" dy="18.2">+ V2 NavigationTocMappings</tspan></text>
+  <rect x="121.1053333333333" y="364.65" width="228.03399999999993" height="60.4" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
+  <text x="235.12" y="394.85" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)"><tspan x="235.12" dy="-4.2">V2 SiteNavigationV2</tspan><tspan x="235.12" dy="18.2">+ V2 NavigationTocMappings</tspan></text>
 </g>
 <g class="node" data-id="valV1" data-label="V1
 path prefixes · completeness ·
@@ -142,7 +142,7 @@ copy via path provider" data-shape="rectangle">
 <g class="node" data-id="includes" data-label="Include directives
 100% source-based
 unaffected by path changes" data-shape="rectangle">
-  <rect x="552.3675000000001" y="930.1" width="213.67" height="78.6" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
+  <rect x="552.3675000000003" y="930.1" width="213.67" height="78.6" rx="8" ry="8" fill="url(#m1814eb8b-ng-p0)" stroke="color-mix(in srgb, #64748b 74%, var(--fg))" stroke-width="1.25" />
   <text x="659.2" y="969.4" text-anchor="middle" font-size="var(--fs-s)" font-weight="500" fill="var(--_text)"><tspan x="659.2" dy="-13.3">Include directives</tspan><tspan x="659.2" dy="18.2">100% source-based</tspan><tspan x="659.2" dy="18.2">unaffected by path changes</tspan></text>
 </g>
 <g class="node" data-id="xlinks" data-label="Cross-links  repo://path
