@@ -283,8 +283,8 @@ internal static class ErEdgeRouter
 			return true;
 		}
 
-		const double MaxShift = 12; // a port keeps within this of its slot, the tolerance PortMetric holds ports to
-		const double MaxAlign = 2 * MaxShift;
+		const double MaxShift = 48; // a straight line beats a centred port: a port leaves its slot this far to make one
+		const double MaxAlign = 60;
 		const double PortGap = 40;
 		const double CornerInset = 10;
 

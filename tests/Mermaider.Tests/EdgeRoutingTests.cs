@@ -79,6 +79,67 @@ public class EdgeRoutingTests
 		RouteMetric.Measure(g).Crossings.Should().Be(0);
 	}
 
+	// A straight line beats a centred port: ports leave the middle of their slot rather than put a kink in a line that can run straight.
+	[Test]
+	[Arguments("""
+			erDiagram
+			  USER ||--o{ POST : writes
+			  USER ||--o{ COMMENT : writes
+			  POST ||--o{ COMMENT : has
+			  POST }o--o{ TAG : tagged
+			  USER {
+			    int id PK
+			    string username UK
+			    string email
+			  }
+			  POST {
+			    int id PK
+			    string title
+			    text body
+			    date published
+			  }
+			  COMMENT {
+			    int id PK
+			    text content
+			    date created
+			  }
+			  TAG {
+			    int id PK
+			    string name UK
+			  }
+			""")]
+	[Arguments("""
+			classDiagram
+			  class Shape {
+			    <<interface>>
+			    +area() double
+			  }
+			  class Drawable {
+			    <<interface>>
+			    +draw() void
+			  }
+			  class Circle {
+			    +double radius
+			    +area() double
+			    +draw() void
+			  }
+			  Circle ..|> Shape
+			  Circle --() Drawable
+			""")]
+	public void Lines_that_can_run_straight_do(string source)
+	{
+		var (cleaned, _) = DiagramPreprocessor.Process(source);
+		var lines = MermaidRenderer.PreprocessLines(cleaned);
+
+		var routes = cleaned.TrimStart().StartsWith("erDiagram", StringComparison.Ordinal)
+			? LightweightErLayoutEngine.Layout(ErParser.Parse(lines)).Relationships.Select(e => e.Points)
+			: LightweightClassLayoutEngine.Layout(ClassParser.Parse(lines)).Relationships.Select(e => e.Points);
+
+		// a straight line has all its points in one column (a spare midpoint is not a turn)
+		foreach (var points in routes)
+			points.Select(p => Math.Round(p.X)).Distinct().Should().ContainSingle();
+	}
+
 	// Edges that arrive together on one side spread apart instead of piling onto one point.
 	[Test]
 	public void Edges_arriving_on_one_side_do_not_share_a_port()

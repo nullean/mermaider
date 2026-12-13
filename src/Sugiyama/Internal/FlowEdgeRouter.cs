@@ -369,7 +369,7 @@ internal static class FlowEdgeRouter
 	private const double ShortEndCost = 12;
 	private const double MaxPortShift = 11;
 	// a line that bends and comes back, by no more than this, is made straight by moving a port off its slot
-	private const double StraightenJog = 28;
+	private const double StraightenJog = 60;
 	private const double TinyJog = 12;
 	private const double TitleCost = 500;
 	private const double LaneShare = 28;
