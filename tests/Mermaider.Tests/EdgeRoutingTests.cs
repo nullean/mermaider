@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Mermaider.Examples;
 using Mermaider.Layout;
 using Mermaider.Models;
 using Mermaider.Parsing;
@@ -18,6 +19,36 @@ public class EdgeRoutingTests
 	private static PositionedNode Node(PositionedGraph g, string id) => g.Nodes.Single(n => n.Id == id);
 
 	private static PositionedEdge Edge(PositionedGraph g, string from, string to) => g.Edges.Single(e => e.Source == from && e.Target == to);
+
+	// by their source, not their category: flowcharts are filed under other headings too
+	public static IEnumerable<string> FlowchartExamples() =>
+		DiagramExamples
+			.All
+			.Where(
+				e => DiagramPreprocessor.Process(e.Source).CleanedText.TrimStart() is var s &&
+					(s.StartsWith("flowchart", StringComparison.Ordinal) || s.StartsWith("graph", StringComparison.Ordinal))
+			)
+			.Select(e => e.Slug);
+
+	// A line leaves and enters a box square to its side: an end run that lies along the border reads as part of the box.
+	[Test]
+	[MethodDataSource(nameof(FlowchartExamples))]
+	public void No_edge_runs_along_the_border_of_the_box_it_ends_at(string slug)
+	{
+		var g = Layout(DiagramExamples.All.Single(e => e.Slug == slug).Source);
+
+		foreach (var edge in g.Edges)
+		{
+			foreach (var (id, a, b) in new[] { (edge.Source, edge.Points[0], edge.Points[1]), (edge.Target, edge.Points[^1], edge.Points[^2]) })
+			{
+				if (g.Nodes.SingleOrDefault(n => n.Id == id) is not { Shape: NodeShape.Rectangle } box)
+					continue;
+				var alongLevel = Math.Abs(a.Y - b.Y) < 0.5 && (Math.Abs(a.Y - box.Y) < 1 || Math.Abs(a.Y - box.Y - box.Height) < 1);
+				var alongUpright = Math.Abs(a.X - b.X) < 0.5 && (Math.Abs(a.X - box.X) < 1 || Math.Abs(a.X - box.X - box.Width) < 1);
+				(alongLevel || alongUpright).Should().BeFalse($"'{edge.Source}' to '{edge.Target}' must leave '{id}' square to its side");
+			}
+		}
+	}
 
 	// An edge that climbs from one group to a group above arrives through the bottom of its target rather than looping round the
 	// outside of the drawing. It leaves through the side of its source that faces the run: one turn fewer than leaving the top.

@@ -1107,7 +1107,8 @@ internal static class FlowEdgeRouter
 				var half = ((upright ? p.Edge.LabelW : p.Edge.LabelH) / 2) + 4;
 				if (longest < (upright ? p.Edge.LabelH : p.Edge.LabelW) + 8 || LineUnderLabel(index, pts, k, p.Edge.LabelW, p.Edge.LabelH) is not { } other)
 					continue;
-				// beside the neighbour, a little further when that runs along a group border, or in line with the run's port (no jog left)
+				// beside the neighbour, a little further when that runs along a group border, or in line with the run next to it (no jog
+				// left). The first and last runs stay: they are what leaves and enters a box square to its side
 				var (before, after) = upright ? (pts[k - 1].X, pts[k + 2].X) : (pts[k - 1].Y, pts[k + 2].Y);
 				foreach (var at in new[] { other + half, other - half, other + half + 5, other - half - 5, other + half + 9, other - half - 9, after, before })
 				{
@@ -1115,7 +1116,8 @@ internal static class FlowEdgeRouter
 					moved[k] = upright ? new LayoutPoint(at, pts[k].Y) : new LayoutPoint(pts[k].X, at);
 					moved[k + 1] = upright ? new LayoutPoint(at, pts[k + 1].Y) : new LayoutPoint(pts[k + 1].X, at);
 					if (
-						!(Gone(moved, k - 1) || KeepsShape(pts, moved, k - 1)) || !(Gone(moved, k + 1) || KeepsShape(pts, moved, k + 1)) ||
+						!((k > 1 && Gone(moved, k - 1)) || KeepsShape(pts, moved, k - 1)) ||
+						!((k + 2 < pts.Count - 1 && Gone(moved, k + 1)) || KeepsShape(pts, moved, k + 1)) ||
 						LineUnderLabel(index, moved, k, p.Edge.LabelW, p.Edge.LabelH) is not null || CrossCount(index, moved) > CrossCount(index, pts)
 					)
 						continue;
