@@ -1,4 +1,4 @@
-﻿Layer 0: ProductRelease, Applicability
+Layer 0: ProductRelease, Applicability
 Layer 1: Product, ChangelogLifecycle, ApplicabilityEntry
 Layer 2: Repository, VersioningSystem, ProductLifecycle, VersionSpec
 Layer 3: SemVersion
@@ -8,11 +8,11 @@ Edges:
   ApplicabilityEntry --version--> VersionSpec [Bottom->Top] [D R D]
   ApplicabilityEntry --key resolves to--> VersioningSystem [Bottom->Top] [D L D L D]
   ChangelogLifecycle --maps to--> ProductLifecycle [Bottom->Top] [D R D]
-  Product --repository--> Repository [Bottom->Top] [D L D]
+  Product --repository--> Repository [Bottom->Top] [D]
   Product --versioning--> VersioningSystem [Bottom->Top] [D R D R D]
   ProductRelease --lifecycle--> ChangelogLifecycle [Bottom->Top] [D R D]
   ProductRelease --product--> Product [Bottom->Top] [D L D]
-  VersioningSystem --base--> SemVersion [Bottom->Top] [D R D]
+  VersioningSystem --base--> SemVersion [Bottom->Top] [D]
   VersioningSystem --current--> SemVersion [Bottom->Top] [D R D L D]
 Ports:
   ApplicabilityEntry Bottom: edge3,edge1,edge2

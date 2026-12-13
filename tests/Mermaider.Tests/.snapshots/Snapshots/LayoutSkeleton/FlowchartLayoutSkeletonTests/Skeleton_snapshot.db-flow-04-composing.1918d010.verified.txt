@@ -1,4 +1,4 @@
-﻿Layer 0: R1, R2, R3, R4
+Layer 0: R1, R2, R3, R4
 Layer 1: S3Reg, CodexReg
 Layer 2: AsmCfg, CdxCfg
 Layer 3: Env, CdxClone
@@ -17,14 +17,12 @@ Edges:
   CdxBuild ----> CdxOut [Bottom->Top] [D]
   CdxCfg ----> CdxClone [Bottom->Top] [D]
   CdxClone ----> CdxBuild [Bottom->Top] [D]
-  CodexReg ----> CdxClone [Bottom->Top] [D L D R D]
+  CodexReg ----> CdxClone [Right->Right] [R D L]
   Env ----> AsmClone [Bottom->Top] [D]
   R1 --links.json--> S3Reg [Bottom->Top] [D R D]
-  R2 --links.json--> S3Reg [Bottom->Top] [D]
+  R2 --links.json--> S3Reg [Bottom->Top] [D L D]
   R3 --links.json--> S3Reg [Bottom->Top] [D L D]
-  R4 --links.json--> CodexReg [Bottom->Top] [D]
-  S3Reg ----> AsmClone [Bottom->Top] [D L D R D]
+  R4 --links.json--> CodexReg [Bottom->Top] [D L D]
+  S3Reg ----> AsmClone [Bottom->Left] [D L D R]
 Ports:
-  AsmClone Top: edge12,edge7
-  CdxClone Top: edge6,edge4
   S3Reg Top: edge8,edge9,edge10

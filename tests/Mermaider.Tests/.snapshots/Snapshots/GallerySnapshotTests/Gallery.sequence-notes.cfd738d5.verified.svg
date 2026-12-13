@@ -1,4 +1,4 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 592.802 492" width="592.802" height="492" style="--bg:#FFFFFF;--fg:#27272A;--line:#546072;--accent:#3b82f6">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 592.802 492" width="592.802" height="492" style="--bg:#FFFFFF;--fg:#27272A;--line:#546072;--accent:#3b82f6">
 <style>
   text { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
   .mono { font-family: ui-monospace, 'SF Mono', 'Cascadia Code', monospace; }
@@ -47,22 +47,19 @@
 <g class="sequence-note" data-position="right" data-actors="B">
 <g class="note">
   <rect x="407.41599999999994" y="124" width="155.386" height="38" rx="4" ry="4" fill="color-mix(in srgb, var(--accent, var(--fg)) 9%, var(--bg))" stroke="color-mix(in srgb, var(--accent, var(--fg)) 42%, var(--bg))" stroke-width="1" />
-  <rect x="407.41599999999994" y="124" width="3" height="38" fill="var(--accent, var(--fg))" />
-  <text x="486.61" y="143" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="color-mix(in srgb, var(--accent, var(--fg)) 44%, var(--fg))" dy="4.2">Validate credentials</text>
+  <text x="485.11" y="143" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="color-mix(in srgb, var(--accent, var(--fg)) 44%, var(--fg))" dy="4.2">Validate credentials</text>
 </g>
 </g>
 <g class="sequence-note" data-position="over" data-actors="A,B">
 <g class="note">
   <rect x="168.03499999999997" y="212" width="226.408" height="38" rx="4" ry="4" fill="color-mix(in srgb, var(--accent, var(--fg)) 9%, var(--bg))" stroke="color-mix(in srgb, var(--accent, var(--fg)) 42%, var(--bg))" stroke-width="1" />
-  <rect x="168.03499999999997" y="212" width="3" height="38" fill="var(--accent, var(--fg))" />
-  <text x="282.74" y="231" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="color-mix(in srgb, var(--accent, var(--fg)) 44%, var(--fg))" dy="4.2">Subsequent requests use JWT</text>
+  <text x="281.24" y="231" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="color-mix(in srgb, var(--accent, var(--fg)) 44%, var(--fg))" dy="4.2">Subsequent requests use JWT</text>
 </g>
 </g>
 <g class="sequence-note" data-position="left" data-actors="A">
 <g class="note">
   <rect x="30" y="300" width="125.06199999999998" height="38" rx="4" ry="4" fill="color-mix(in srgb, var(--accent, var(--fg)) 9%, var(--bg))" stroke="color-mix(in srgb, var(--accent, var(--fg)) 42%, var(--bg))" stroke-width="1" />
-  <rect x="30" y="300" width="3" height="38" fill="var(--accent, var(--fg))" />
-  <text x="94.03" y="319" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="color-mix(in srgb, var(--accent, var(--fg)) 44%, var(--fg))" dy="4.2">Display results</text>
+  <text x="92.53" y="319" text-anchor="middle" font-size="var(--fs-xs)" font-weight="500" fill="color-mix(in srgb, var(--accent, var(--fg)) 44%, var(--fg))" dy="4.2">Display results</text>
 </g>
 </g>
 <g class="actor" data-id="A" data-label="Frontend" data-type="participant">

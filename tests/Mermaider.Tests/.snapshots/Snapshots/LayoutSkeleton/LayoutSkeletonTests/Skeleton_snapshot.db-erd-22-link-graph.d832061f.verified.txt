@@ -1,4 +1,4 @@
-﻿Layer 0: Registry, Checkout
+Layer 0: Registry, Checkout
 Layer 1: LinkRegistry, LinkRegistrySnapshot
 Layer 2: DocumentationSet, LinkRegistryEntry
 Layer 3: LinkManifest
@@ -13,7 +13,7 @@ Edges:
   LinkManifest --redirects--> Redirect [Bottom->Top] [D R D]
   LinkManifestPage --anchors--> Anchor [Bottom->Top] [D]
   LinkRegistry --repository, branch--> LinkRegistryEntry [Bottom->Top] [D]
-  LinkRegistryEntry --path--> LinkManifest [Bottom->Top] [D L D]
+  LinkRegistryEntry --path--> LinkManifest [Bottom->Top] [D]
   Registry --link-index.json--> LinkRegistry [Bottom->Top] [D]
 Ports:
   LinkManifest Bottom: edge3,edge4,edge5,edge2

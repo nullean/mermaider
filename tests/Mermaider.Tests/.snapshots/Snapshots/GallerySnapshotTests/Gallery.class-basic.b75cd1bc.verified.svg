@@ -1,4 +1,4 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 434.4 424" width="434.4" height="424" style="--bg:#FFFFFF;--fg:#27272A;--line:#546072;--accent:#3b82f6">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 434.4 424" width="434.4" height="424" style="--bg:#FFFFFF;--fg:#27272A;--line:#546072;--accent:#3b82f6">
 <style>
   text { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
   .mono { font-family: ui-monospace, 'SF Mono', 'Cascadia Code', monospace; }
@@ -30,8 +30,8 @@
   .subgraph, .kanban-column { filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--fg) 7%, transparent)); }
 </style>
 
-<path class="class-relationship" data-from="Animal" data-to="Dog" data-type="inheritance" data-marker-at="from" d="M188.93333333333334,204 L188.93333333333334,221 Q188.93333333333334,229 180.93333333333334,229 L131,229 Q123,229 123,237 L123,264" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-start="url(#m1814eb8b-mk-triangle-s)" />
-<path class="class-relationship" data-from="Animal" data-to="Cat" data-type="inheritance" data-marker-at="from" d="M244.26666666666665,204 L244.26666666666665,221 Q244.26666666666665,229 252.26666666666665,229 L302.2,229 Q310.2,229 310.2,237 L310.2,264" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-start="url(#m1814eb8b-mk-triangle-s)" />
+<path class="class-relationship" data-from="Animal" data-to="Dog" data-type="inheritance" data-marker-at="from" d="M188.93333333333334,204 L188.93333333333334,226 Q188.93333333333334,234 180.93333333333334,234 L131,234 Q123,234 123,242 L123,264" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-start="url(#m1814eb8b-mk-triangle-s)" />
+<path class="class-relationship" data-from="Animal" data-to="Cat" data-type="inheritance" data-marker-at="from" d="M244.26666666666665,204 L244.26666666666665,226 Q244.26666666666665,234 252.26666666666665,234 L302.2,234 Q310.2,234 310.2,242 L310.2,264" fill="none" stroke="var(--_line)" stroke-width="1.5" marker-start="url(#m1814eb8b-mk-triangle-s)" />
 <g class="class-node" data-id="Animal" data-label="Animal" data-annotation="abstract">
   <rect x="133.6" y="40" width="166" height="164" rx="8" ry="8" fill="var(--bg)" stroke="none" />
   <path d="M133.6,92 L133.6,48 Q133.6,40 141.6,40 L291.6,40 Q299.6,40 299.6,48 L299.6,92 Z" fill="url(#m1814eb8b-eb-p6)" />
