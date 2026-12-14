@@ -64,7 +64,7 @@ internal static class FlowEdgeRouter
 	private sealed class Seg(double x0, double y0, double x1, double y1)
 	{
 		internal double X0 = x0, Y0 = y0, X1 = x1, Y1 = y1;
-		internal bool Horizontal => Math.Abs(Y0 - Y1) < 0.01;
+		internal bool Horizontal => IsHorizontal(Y0, Y1);
 	}
 
 	private sealed class Plan
@@ -324,28 +324,31 @@ internal static class FlowEdgeRouter
 			double cost = (BendCost * Math.Max(0, pts.Count - 2)) + (TitleCost * TitleHits(pts)) + (ShortEndCost * ShortEndShortfall(pts));
 			for (var i = 0; i + 1 < pts.Count; i++)
 			{
-				cost += Math.Abs(pts[i + 1].X - pts[i].X) + Math.Abs(pts[i + 1].Y - pts[i].Y);
-				var seg = new Seg(pts[i].X, pts[i].Y, pts[i + 1].X, pts[i + 1].Y);
+				var a = pts[i];
+				var b = pts[i + 1];
+				cost += Math.Abs(b.X - a.X) + Math.Abs(b.Y - a.Y);
+				var horizontal = IsHorizontal(a.Y, b.Y);
 				foreach (var (other, opts) in polylines)
 				{
 					if (other == owner)
 						continue;
 					for (var j = 0; j + 1 < opts.Count; j++)
 					{
-						var o = new Seg(opts[j].X, opts[j].Y, opts[j + 1].X, opts[j + 1].Y);
-						if (seg.Horizontal != o.Horizontal)
+						var c = opts[j];
+						var d = opts[j + 1];
+						if (horizontal != IsHorizontal(c.Y, d.Y))
 						{
-							if (SegmentsCross(seg, o))
+							if (SegmentsCross(a, b, c, d))
 								cost += CrossCost;
 							continue;
 						}
 
-						var near = seg.Horizontal ? Math.Abs(seg.Y0 - o.Y0) < CrowdedGap : Math.Abs(seg.X0 - o.X0) < CrowdedGap;
+						var near = horizontal ? Math.Abs(a.Y - c.Y) < CrowdedGap : Math.Abs(a.X - c.X) < CrowdedGap;
 						if (!near)
 							continue;
-						var shared = seg.Horizontal
-							? Math.Min(Math.Max(seg.X0, seg.X1), Math.Max(o.X0, o.X1)) - Math.Max(Math.Min(seg.X0, seg.X1), Math.Min(o.X0, o.X1))
-							: Math.Min(Math.Max(seg.Y0, seg.Y1), Math.Max(o.Y0, o.Y1)) - Math.Max(Math.Min(seg.Y0, seg.Y1), Math.Min(o.Y0, o.Y1));
+						var shared = horizontal
+							? Math.Min(Math.Max(a.X, b.X), Math.Max(c.X, d.X)) - Math.Max(Math.Min(a.X, b.X), Math.Min(c.X, d.X))
+							: Math.Min(Math.Max(a.Y, b.Y), Math.Max(c.Y, d.Y)) - Math.Max(Math.Min(a.Y, b.Y), Math.Min(c.Y, d.Y));
 						if (shared > 6)
 							cost += 250 + (shared * 3);
 					}
@@ -468,14 +471,15 @@ internal static class FlowEdgeRouter
 			var count = 0;
 			for (var i = 0; i + 1 < route.Count; i++)
 			{
-				var seg = new Seg(route[i].X, route[i].Y, route[i + 1].X, route[i + 1].Y);
+				var a = route[i];
+				var b = route[i + 1];
 				foreach (var (other, opts) in polylines)
 				{
 					if (other == owner)
 						continue;
 					for (var j = 0; j + 1 < opts.Count; j++)
 					{
-						if (SegmentsCross(seg, new Seg(opts[j].X, opts[j].Y, opts[j + 1].X, opts[j + 1].Y)))
+						if (SegmentsCross(a, b, opts[j], opts[j + 1]))
 							count++;
 					}
 				}
@@ -947,6 +951,21 @@ internal static class FlowEdgeRouter
 				.Select(g => g.OrderBy(e => e.Plan.Edge.Index).ToList())
 				.ToList();
 
+			if (sides.Count == 0)
+				return;
+
+			// A rejected swap leaves all routes unchanged. Reuse their scores until a swap moves a line.
+			var weights = new Dictionary<int, int>();
+
+			int CurrentWeight(int index)
+			{
+				if (weights.TryGetValue(index, out var weight))
+					return weight;
+				weight = CrossWeight(index, polylines[index]);
+				weights.Add(index, weight);
+				return weight;
+			}
+
 			for (var pass = 0; pass < 3; pass++)
 			{
 				var changed = false;
@@ -954,8 +973,16 @@ internal static class FlowEdgeRouter
 				{
 					for (var i = 0; i < side.Count; i++)
 					{
+						var first = side[i];
 						for (var j = i + 1; j < side.Count; j++)
-							changed |= Swap(side[i].Plan, side[i].AtEnd, side[j].Plan, side[j].AtEnd, side[i].Key.Side is 1 or 3);
+						{
+							var second = side[j];
+							var before = CurrentWeight(first.Plan.Edge.Index) + CurrentWeight(second.Plan.Edge.Index);
+							if (before == 0 || !Swap(first.Plan, first.AtEnd, second.Plan, second.AtEnd, first.Key.Side is 1 or 3, before))
+								continue;
+							weights.Clear();
+							changed = true;
+						}
 					}
 				}
 
@@ -964,15 +991,12 @@ internal static class FlowEdgeRouter
 			}
 		}
 
-		bool Swap(Plan first, bool firstAtEnd, Plan second, bool secondAtEnd, bool alongX)
+		bool Swap(Plan first, bool firstAtEnd, Plan second, bool secondAtEnd, bool alongX, int before)
 		{
 			if (ReferenceEquals(first, second))
 				return false;
 			var one = polylines[first.Edge.Index];
 			var two = polylines[second.Edge.Index];
-			var before = CrossWeight(first.Edge.Index, one) + CrossWeight(second.Edge.Index, two);
-			if (before == 0)
-				return false;
 			var newOne = WithPort(one, firstAtEnd, PortOf(two, secondAtEnd, alongX), alongX);
 			var newTwo = WithPort(two, secondAtEnd, PortOf(one, firstAtEnd, alongX), alongX);
 			if (newOne is null || newTwo is null)
@@ -980,11 +1004,10 @@ internal static class FlowEdgeRouter
 
 			polylines[first.Edge.Index] = newOne;
 			polylines[second.Edge.Index] = newTwo;
-			var keep = CrossWeight(first.Edge.Index, newOne) + CrossWeight(second.Edge.Index, newTwo) < before && Sound(first, one, newOne) && Sound(
-				second,
-				two,
-				newTwo
-			);
+			// Each crossing adds weight, so stop as soon as the swap cannot improve the pair.
+			var remaining = before - CrossWeight(first.Edge.Index, newOne, before);
+			var improves = remaining > 0 && CrossWeight(second.Edge.Index, newTwo, remaining) < remaining;
+			var keep = improves && Sound(first, one, newOne) && Sound(second, two, newTwo);
 			if (!keep)
 			{
 				polylines[first.Edge.Index] = one;
@@ -1036,7 +1059,7 @@ internal static class FlowEdgeRouter
 						moved[k + 1] = horizontal ? new LayoutPoint(pts[k + 1].X, at) : new LayoutPoint(at, pts[k + 1].Y);
 						if (!KeepsShape(pts, moved, k - 1) || !KeepsShape(pts, moved, k + 1))
 							continue;
-						var count = CrossWeight(index, moved);
+						var count = CrossWeight(index, moved, best);
 						if (count >= best || !Sound(p, pts, moved))
 							continue;
 						best = count;
@@ -1056,14 +1079,16 @@ internal static class FlowEdgeRouter
 					continue;
 				for (var j = 0; j + 1 < opts.Count; j++)
 				{
-					var seg = new Seg(opts[j].X, opts[j].Y, opts[j + 1].X, opts[j + 1].Y);
+					var a = opts[j];
+					var b = opts[j + 1];
 					var crossed = false;
 					for (var i = 0; i + 1 < route.Count && !crossed; i++)
-						crossed = SegmentsCross(new Seg(route[i].X, route[i].Y, route[i + 1].X, route[i + 1].Y), seg);
+						crossed = SegmentsCross(route[i], route[i + 1], a, b);
 					if (!crossed)
 						continue;
-					foreach (var end in new[] { opts[j], opts[j + 1] })
+					for (var k = j; k <= j + 1; k++)
 					{
+						var end = opts[k];
 						var c = horizontal ? end.Y : end.X;
 						_ = at.Add(c - 12);
 						_ = at.Add(c + 12);
@@ -1406,7 +1431,7 @@ internal static class FlowEdgeRouter
 		}
 
 		// crossings, a little worse for each one close to a box the line leaves or reaches
-		int CrossWeight(int owner, List<LayoutPoint> route)
+		int CrossWeight(int owner, List<LayoutPoint> route, int stopAt = int.MaxValue)
 		{
 			var weight = 0;
 			foreach (var (other, opts) in polylines)
@@ -1415,16 +1440,21 @@ internal static class FlowEdgeRouter
 					continue;
 				for (var j = 0; j + 1 < opts.Count; j++)
 				{
-					var seg = new Seg(opts[j].X, opts[j].Y, opts[j + 1].X, opts[j + 1].Y);
+					var a = opts[j];
+					var b = opts[j + 1];
 					for (var i = 0; i + 1 < route.Count; i++)
 					{
-						var own = new Seg(route[i].X, route[i].Y, route[i + 1].X, route[i + 1].Y);
-						if (!SegmentsCross(own, seg))
+						var start = route[i];
+						var end = route[i + 1];
+						if (!SegmentsCross(start, end, a, b))
 							continue;
-						var x = Horizontal(route[i], route[i + 1]) ? opts[j].X : route[i].X;
-						var y = Horizontal(route[i], route[i + 1]) ? route[i].Y : opts[j].Y;
+						var horizontal = Horizontal(start, end);
+						var x = horizontal ? a.X : start.X;
+						var y = horizontal ? start.Y : a.Y;
 						var near = Near(route[0], x, y) || Near(route[^1], x, y);
 						weight += near ? 11 : 10;
+						if (weight >= stopAt)
+							return weight;
 					}
 				}
 			}
@@ -1943,15 +1973,15 @@ internal static class FlowEdgeRouter
 		return ok;
 	}
 
-	private static bool SegmentsCross(Seg h, Seg v)
+	private static bool IsHorizontal(double y0, double y1) => Math.Abs(y0 - y1) < 0.01;
+
+	private static bool SegmentsCross(Seg h, Seg v) => SegmentsCross(new(h.X0, h.Y0), new(h.X1, h.Y1), new(v.X0, v.Y0), new(v.X1, v.Y1));
+
+	private static bool SegmentsCross(LayoutPoint a, LayoutPoint b, LayoutPoint c, LayoutPoint d)
 	{
-		if (!h.Horizontal)
-			(h, v) = (v, h);
-		var hx0 = Math.Min(h.X0, h.X1);
-		var hx1 = Math.Max(h.X0, h.X1);
-		var vy0 = Math.Min(v.Y0, v.Y1);
-		var vy1 = Math.Max(v.Y0, v.Y1);
-		return v.X0 > hx0 + 0.5 && v.X0 < hx1 - 0.5 && h.Y0 > vy0 + 0.5 && h.Y0 < vy1 - 0.5;
+		static bool Inside(double value, double start, double end) => value > Math.Min(start, end) + 0.5 && value < Math.Max(start, end) - 0.5;
+
+		return IsHorizontal(a.Y, b.Y) ? Inside(c.X, a.X, b.X) && Inside(a.Y, c.Y, d.Y) : Inside(a.X, c.X, d.X) && Inside(c.Y, a.Y, b.Y);
 	}
 
 	private static LayoutPoint OntoOutline(Box b, LayoutPoint q)
