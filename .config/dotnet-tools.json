@@ -31,7 +31,7 @@
       "rollForward": false
     },
     "nullean.snapshots.cli": {
-      "version": "0.18.1",
+      "version": "0.25.0",
       "commands": [
         "snap"
       ],
