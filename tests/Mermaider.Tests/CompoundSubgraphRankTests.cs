@@ -1,21 +1,24 @@
 using System.Globalization;
 using System.Xml.Linq;
 using AwesomeAssertions;
+using Mermaider.Layout.Dagre;
 using Mermaider.Models;
 
 namespace Mermaider.Tests;
 
 /// <summary>
-/// Flowchart nodes inside nested subgraphs with <c>layout: dagre</c>, checked against what mermaid-cli 12.3.0 (mermaid.js) draws
-/// with the same option. The fixture is an anonymised copy of a real diagram with the same structure: 21 nodes, 24 edges,
-/// 8 subgraphs (3 top-level, 5 nested), 19 edges that cross a subgraph border. Without the option the default layout must not
+/// Flowchart nodes inside nested subgraphs laid out by <see cref="DagreLayoutProvider"/>, checked against what mermaid-cli 12.3.0
+/// (mermaid.js) draws with <c>layout: dagre</c>. The fixture is an anonymised copy of a real diagram with the same structure: 21 nodes, 24 edges,
+/// 8 subgraphs (3 top-level, 5 nested), 19 edges that cross a subgraph border. Without the provider the default layout must not
 /// change.
 /// </summary>
 public class CompoundSubgraphRankTests
 {
 	private static readonly XNamespace Svg = "http://www.w3.org/2000/svg";
 
-	private const string DagreFrontmatter = "---\nconfig:\n  layout: dagre\n---\n";
+	private static readonly RenderOptions Dagre = new() { LayoutProvider = new DagreLayoutProvider() };
+
+	private static string RenderDagre(string source) => MermaidRenderer.RenderSvg(source, Dagre);
 
 	private const string Fixture =
 		"""
@@ -126,7 +129,7 @@ public class CompoundSubgraphRankTests
 	[Test]
 	public void Nodes_are_ordered_vertically_as_mermaid_js_dagre_orders_them()
 	{
-		var boxes = NodeBoxes(MermaidRenderer.RenderSvg(DagreFrontmatter + Fixture));
+		var boxes = NodeBoxes(RenderDagre(Fixture));
 
 		var violations = new List<string>();
 		foreach (var upper in DagreLayer.Keys)
@@ -146,7 +149,7 @@ public class CompoundSubgraphRankTests
 	[Test]
 	public void Application_nodes_stand_in_a_column_beside_the_servers()
 	{
-		var boxes = NodeBoxes(MermaidRenderer.RenderSvg(DagreFrontmatter + Fixture));
+		var boxes = NodeBoxes(RenderDagre(Fixture));
 		var apps = AppNodes.Select(id => boxes[id]).ToList();
 		var servers = boxes.Where(kv => !AppNodes.Contains(kv.Key)).Select(kv => kv.Value).ToList();
 
@@ -165,7 +168,7 @@ public class CompoundSubgraphRankTests
 	[Test]
 	public void Sibling_subgraphs_do_not_overlap_with_dagre()
 	{
-		var boxes = SubgraphBoxes(MermaidRenderer.RenderSvg(DagreFrontmatter + Fixture));
+		var boxes = SubgraphBoxes(RenderDagre(Fixture));
 
 		var overlaps = new List<string>();
 		foreach (var set in SiblingSubgraphs)
@@ -190,7 +193,7 @@ public class CompoundSubgraphRankTests
 	[Test]
 	public void No_gap_between_layers_is_more_than_twice_the_mermaid_js_dagre_gap()
 	{
-		var boxes = NodeBoxes(MermaidRenderer.RenderSvg(DagreFrontmatter + Fixture));
+		var boxes = NodeBoxes(RenderDagre(Fixture));
 		var layerY = Enumerable
 			.Range(0, DagreLayerY.Length)
 			.Select(layer => DagreLayer.Where(kv => kv.Value == layer).Average(kv => boxes[kv.Key].CentreY))
@@ -209,12 +212,11 @@ public class CompoundSubgraphRankTests
 	}
 
 	[Test]
-	public void Init_directive_and_render_options_select_dagre_as_the_frontmatter_does()
+	public void Dagre_provider_lays_out_a_graph_without_subgraphs_as_the_built_in_engine_does()
 	{
-		var expected = MermaidRenderer.RenderSvg(DagreFrontmatter + Fixture);
+		const string plain = "flowchart TB\n    A --> B\n    A --> C\n    B --> D\n    C --> D";
 
-		MermaidRenderer.RenderSvg("%%{init: {\"layout\": \"dagre\"}}%%\n" + Fixture).Should().Be(expected);
-		MermaidRenderer.RenderSvg(Fixture, new RenderOptions { Layout = DiagramLayout.Dagre }).Should().Be(expected);
+		RenderDagre(plain).Should().Be(MermaidRenderer.RenderSvg(plain));
 	}
 
 	[Test]

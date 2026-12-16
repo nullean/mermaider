@@ -14,6 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Mermaider/Mermaider.csproj" />
+    <ProjectReference Include="../../src/Mermaider.Layout.Dagre/Mermaider.Layout.Dagre.csproj" />
     <ProjectReference Include="../../examples/Mermaider.Examples/Mermaider.Examples.csproj" />
   </ItemGroup>
   <!--

@@ -440,13 +440,9 @@ internal static class DiagramSvgStage
 
 					// For the built-in layout provider, thread the token and node cap directly into
 					// Sugiyama so hot loops can be interrupted. Custom providers get the pre-call check only.
-					// A layout named in the diagram (frontmatter or init directive) wins over the render options, as in mermaid.
-					var layoutOptions = diagram.Metadata.Layout is { } layout
-						? (request.Options ?? new RenderOptions()) with { Layout = layout }
-						: request.Options;
 					var positioned = provider is DefaultLayoutProvider
-						? LightweightLayoutEngine.Layout(parsed, layoutOptions, strict, limits.MaxNodesAfterLayout, ct)
-						: provider.LayoutFlowchart(parsed, layoutOptions, strict);
+						? LightweightLayoutEngine.Layout(parsed, request.Options, strict, limits.MaxNodesAfterLayout, ct: ct)
+						: provider.LayoutFlowchart(parsed, request.Options, strict);
 					sb = SvgRenderer.RenderToBuilder(positioned, context);
 					break;
 				}

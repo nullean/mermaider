@@ -18,6 +18,7 @@ internal static class LightweightLayoutEngine
 		RenderOptions? options = null,
 		StrictStylingOptions? strict = null,
 		int maxNodesAfterLayout = int.MaxValue,
+		CompoundLayoutMode compoundLayout = CompoundLayoutMode.Nested,
 		CancellationToken ct = default
 	)
 	{
@@ -139,7 +140,7 @@ internal static class LightweightLayoutEngine
 			ForceBottomExitFanOut = isStateDiagramEarly,
 			NaturalBackEdgeRouting = isStateDiagramEarly,
 			UseModelOrderForVirtualNodes = true,
-			CompoundLayout = options?.Layout == DiagramLayout.Dagre ? CompoundLayoutMode.Flat : CompoundLayoutMode.Nested,
+			CompoundLayout = compoundLayout,
 		};
 
 		LayoutResult result;
