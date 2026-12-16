@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up .NET
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           cache: false # this workflow publishes what it builds; never restore a cache a PR could have written
         env:
@@ -37,7 +37,7 @@ jobs:
 
       # The design-system layout is behind a feature flag, read from the environment only.
       - name: Build documentation
-        uses: elastic/docs-builder@3872177c76cd5a65f8621d502abfcb2e2c054d85 # 1.87.0
+        uses: elastic/docs-builder@d30eae1282160bde16e683773da7ed14b254666c # 1.90.2
         env:
           FEATURE_NAVIGATION_PREVIEW: true
 
