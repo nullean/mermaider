@@ -197,6 +197,24 @@ public class SugiyamaLayoutTests
 	// ====================================================================
 
 	[Test]
+	public void LR_fan_out_keeps_routing_allocations_bounded()
+	{
+		var targets = Enumerable.Range(1, 40).Select(i => $"Service{i}").ToArray();
+		var nodes = targets.Prepend("API").Select(id => new LayoutNode(id, 80, 40)).ToArray();
+		var edges = targets.Select(id => new LayoutEdge("API", id)).ToArray();
+		var graph = new LayoutGraph(LayoutDirection.LR, nodes, edges, []);
+
+		// Warm up the router before measuring a single synchronous layout.
+		_ = HierarchicalLayout.Compute(graph, LayoutOptions.Default);
+		var before = GC.GetAllocatedBytesForCurrentThread();
+		var result = HierarchicalLayout.Compute(graph, LayoutOptions.Default);
+		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+		result.Edges.Should().HaveCount(edges.Length);
+		allocated.Should().BeLessThan(16L * 1024 * 1024, "scoring crossings for 40 edges used to allocate over 250 MiB (#175)");
+	}
+
+	[Test]
 	public void FanOut_children_on_same_side_edges_do_not_pass_through_sibling_nodes()
 	{
 		// Regression: VX has 2 children (AX, AU) that both land far left of VX
