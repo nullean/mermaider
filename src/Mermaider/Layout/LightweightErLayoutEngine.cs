@@ -165,11 +165,13 @@ internal static class LightweightErLayoutEngine
 
 		// layoutEdgeRelIndices[edgeIdx] → index in diagram.Relationships; self-loops were filtered out
 		var positionedRels = new List<PositionedErRelationship>(layoutEdgeRelIndices.Count);
+		var edgeByIndex = new Dictionary<int, LayoutEdgeResult>(result.Edges.Count);
+		foreach (var resultEdge in result.Edges)
+			_ = edgeByIndex.TryAdd(resultEdge.OriginalIndex, resultEdge); // the first edge per index, as a linear search would find
 		for (var edgeIdx = 0; edgeIdx < layoutEdgeRelIndices.Count; edgeIdx++)
 		{
 			var rel = diagram.Relationships[layoutEdgeRelIndices[edgeIdx]];
-			var edge = result.Edges.FirstOrDefault(e => e.OriginalIndex == edgeIdx);
-			if (edge is null)
+			if (!edgeByIndex.TryGetValue(edgeIdx, out var edge))
 				continue;
 
 			var points = edge.Points.Select(p => new Point(p.X, p.Y)).ToList();

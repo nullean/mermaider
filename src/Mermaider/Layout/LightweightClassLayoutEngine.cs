@@ -191,6 +191,9 @@ internal static class LightweightClassLayoutEngine
 		}
 
 		var positionedRels = new List<PositionedClassRelationship>(diagram.Relationships.Count);
+		var edgeByIndex = new Dictionary<int, LayoutEdgeResult>(result.Edges.Count);
+		foreach (var resultEdge in result.Edges)
+			_ = edgeByIndex.TryAdd(resultEdge.OriginalIndex, resultEdge); // the first edge per index, as a linear search would find
 		for (var i = 0; i < diagram.Relationships.Count; i++)
 		{
 			var rel = diagram.Relationships[i];
@@ -200,8 +203,7 @@ internal static class LightweightClassLayoutEngine
 				(points, labelPos) = (loop.Points, loop.LabelPosition);
 			else
 			{
-				var edge = edgeOfRel.TryGetValue(i, out var edgeIndex) ? result.Edges.FirstOrDefault(e => e.OriginalIndex == edgeIndex) : null;
-				if (edge is null)
+				if (!edgeOfRel.TryGetValue(i, out var edgeIndex) || !edgeByIndex.TryGetValue(edgeIndex, out var edge))
 					continue;
 				points = edge.Points.Select(p => new Point(p.X, p.Y)).ToList();
 				labelPos = edge.LabelPosition is { } lp ? new Point(lp.X, lp.Y) : null;
