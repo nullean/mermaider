@@ -105,22 +105,22 @@ public static class SugiyamaLayout
 			// A node fanning many edges into one gap needs a lane per extra edge for its horizontal runs (see ErEdgeRouter slotting).
 			var outDeg = new Dictionary<(int Node, int Gap), int>();
 			var inDeg = new Dictionary<(int Node, int Gap), int>();
+			var fanPerGap = new int[gaps.Length];
 			foreach (var e in buf.Edges)
 			{
 				var gap = buf.Layers[e.From];
 				if (gap >= gaps.Length || buf.Layers[e.To] != gap + 1)
 					continue;
-				outDeg[(e.From, gap)] = outDeg.GetValueOrDefault((e.From, gap)) + 1;
-				inDeg[(e.To, gap)] = inDeg.GetValueOrDefault((e.To, gap)) + 1;
+				var outCount = outDeg.GetValueOrDefault((e.From, gap)) + 1;
+				var inCount = inDeg.GetValueOrDefault((e.To, gap)) + 1;
+				outDeg[(e.From, gap)] = outCount;
+				inDeg[(e.To, gap)] = inCount;
+				fanPerGap[gap] = Math.Max(fanPerGap[gap], Math.Max(outCount, inCount));
 			}
 			for (var gap = 0; gap < gaps.Length; gap++)
 			{
-				var fan = Math.Max(
-					outDeg.Where(kv => kv.Key.Gap == gap).Select(kv => kv.Value).DefaultIfEmpty(0).Max(),
-					inDeg.Where(kv => kv.Key.Gap == gap).Select(kv => kv.Value).DefaultIfEmpty(0).Max()
-				);
-				if (fan > 2)
-					gaps[gap] += (fan - 2) * 8;
+				if (fanPerGap[gap] > 2)
+					gaps[gap] += (fanPerGap[gap] - 2) * 8;
 			}
 			buf.GapSpacing = gaps;
 		}
@@ -712,17 +712,13 @@ public static class SugiyamaLayout
 		// (bends/length are ignored so mirror images and near-ties never flip an already-optimal ordering).
 		var best = 0;
 		var bestCrossings = int.MaxValue;
+		var shaped = input.Nodes.Where(n => n.Outline != PortOutline.Rectangle).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
 		for (var i = 0; i < candidates.Count; i++)
 		{
 			options.CancellationToken.ThrowIfCancellationRequested();
 			CrossingMinimizer.ApplyOrder(buf, candidates[i]);
 			CoordinateAssigner.Run(buf, options.NodeSpacing, options.LayerSpacing, options.TightSourceLayering);
-			var routes = ErEdgeRouter.Run(
-				buf,
-				input.Edges,
-				useSideRouting: false,
-				input.Nodes.Where(n => n.Outline != PortOutline.Rectangle).Select(n => n.Id).ToHashSet(StringComparer.Ordinal)
-			);
+			var routes = ErEdgeRouter.Run(buf, input.Edges, useSideRouting: false, shaped);
 			var crossings = ErEdgeRouter.CountCrossings(routes, input.Edges);
 			if (crossings >= bestCrossings)
 				continue;

@@ -1,5 +1,6 @@
 using System.Text;
 using AwesomeAssertions;
+using Mermaider.Models;
 
 namespace Mermaider.Tests;
 
@@ -44,9 +45,11 @@ public class ScaleBudgetTests
 
 	private static long AllocatedByOneRender(string source)
 	{
-		_ = MermaidRenderer.RenderSvg(source); // warm: JIT, static tables, pools
+		// no render deadline: a slow, busy runner must not turn an allocation check into a timeout
+		var options = new RenderOptions { Limits = ResourceLimits.Unlimited };
+		_ = MermaidRenderer.RenderSvg(source, options); // warm: JIT, static tables, pools
 		var before = GC.GetAllocatedBytesForCurrentThread();
-		var svg = MermaidRenderer.RenderSvg(source);
+		var svg = MermaidRenderer.RenderSvg(source, options);
 		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 		svg.Should().StartWith("<svg");
 		return allocated;
