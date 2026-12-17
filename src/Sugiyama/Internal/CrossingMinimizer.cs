@@ -362,43 +362,89 @@ internal static class CrossingMinimizer
 	}
 
 	/// <summary>
-	/// O(E²) permutation crossing count between two adjacent layers using the in/out adjacency.
-	/// Only counts edges whose endpoints are strictly in the two specified layers.
+	/// Permutation crossing count between two adjacent layers: pairs of edges (a→b, c→d) with a &lt; c and b &gt; d, or the reverse.
+	/// Edges are gathered into reused scratch arrays, sorted by upper position, and the strict inversions of the lower positions
+	/// are counted by merge sort: O(E log E) and no allocation, where the pairwise scan was O(E²) with a fresh list per call.
 	/// </summary>
 	private static int CountCrossingsBetween(GraphBuffer graph, int upper, int lower)
 	{
-		// Collect all edges from upper → lower as (pos_upper, pos_lower) pairs
-		var edges = CollectEdgePairs(graph, upper, lower);
-		var n = edges.Count;
-		var crossings = 0;
-		for (var i = 0; i < n; i++)
+		var n = 0;
+		foreach (var node in graph.LayerNodes[upper])
 		{
-			for (var j = i + 1; j < n; j++)
-			{
-				var (a, b) = edges[i];
-				var (c, d) = edges[j];
-				if ((a < c && b > d) || (a > c && b < d))
-					crossings++;
-			}
-		}
-		return crossings;
-	}
-
-	private static List<(int, int)> CollectEdgePairs(GraphBuffer graph, int upper, int lower)
-	{
-		var edges = new List<(int, int)>();
-		var nodes = graph.LayerNodes[upper];
-		foreach (var node in nodes)
-		{
-			for (var j = graph.OutAdjStart[node]; j < graph.OutAdjStart[node + 1]; j++)
+			var end = graph.OutAdjStart[node + 1];
+			for (var j = graph.OutAdjStart[node]; j < end; j++)
 			{
 				var to = graph.OutAdjNeighbor[j];
 				if (graph.Layers[to] != lower)
 					continue;
-				edges.Add((graph.NodePositionInLayer[node], graph.NodePositionInLayer[to]));
+				if (n == graph.CrossingKeys.Length)
+					Array.Resize(ref graph.CrossingKeys, Math.Max(64, n * 2));
+				graph.CrossingKeys[n++] = ((long)graph.NodePositionInLayer[node] << 32) | (uint)graph.NodePositionInLayer[to];
 			}
 		}
-		return edges;
+
+		if (n < 2)
+			return 0;
+
+		// small inputs: the pairwise scan beats the sort
+		var keys = graph.CrossingKeys;
+		var crossings = 0;
+		if (n <= 24)
+		{
+			for (var i = 0; i < n; i++)
+			{
+				int a = (int)(keys[i] >> 32), b = (int)keys[i];
+				for (var j = i + 1; j < n; j++)
+				{
+					int c = (int)(keys[j] >> 32), d = (int)keys[j];
+					if ((a < c && b > d) || (a > c && b < d))
+						crossings++;
+				}
+			}
+
+			return crossings;
+		}
+
+		Array.Sort(keys, 0, n); // by upper position, then lower position: edges sharing an upper node never invert
+		if (graph.CrossingLower.Length < n)
+		{
+			graph.CrossingLower = new int[keys.Length];
+			graph.CrossingTemp = new int[keys.Length];
+		}
+
+		var lowers = graph.CrossingLower;
+		for (var i = 0; i < n; i++)
+			lowers[i] = (int)keys[i];
+		return CountInversions(lowers, graph.CrossingTemp, 0, n);
+	}
+
+	/// <summary>Pairs (i &lt; j) with values[i] &gt; values[j], strictly; sorts the range as a side effect.</summary>
+	private static int CountInversions(int[] values, int[] temp, int start, int end)
+	{
+		if (end - start < 2)
+			return 0;
+		var mid = start + ((end - start) / 2);
+		var count = CountInversions(values, temp, start, mid) + CountInversions(values, temp, mid, end);
+		int l = start, r = mid, o = start;
+		while (l < mid && r < end)
+		{
+			if (values[r] < values[l])
+			{
+				count += mid - l;
+				temp[o++] = values[r++];
+			}
+			else
+			{
+				temp[o++] = values[l++];
+			}
+		}
+
+		while (l < mid)
+			temp[o++] = values[l++];
+		while (r < end)
+			temp[o++] = values[r++];
+		Array.Copy(temp, start, values, start, end - start);
+		return count;
 	}
 
 	private static void EnforceSameRankOrder(GraphBuffer graph)

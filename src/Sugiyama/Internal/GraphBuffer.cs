@@ -28,6 +28,11 @@ internal sealed class GraphBuffer : IDisposable
 	internal int[][] LayerNodes = [];
 	internal int[] NodePositionInLayer;
 
+	// Scratch for CrossingMinimizer's crossing counts, kept here so the thousands of calls per layout reuse one buffer.
+	internal long[] CrossingKeys = [];
+	internal int[] CrossingLower = [];
+	internal int[] CrossingTemp = [];
+
 	/// <summary>Pairs of node indices that must share the same layer. A is placed left of B.</summary>
 	internal List<(int A, int B)> SameRankPairs = [];
 
