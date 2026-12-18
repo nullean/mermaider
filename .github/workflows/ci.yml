@@ -73,20 +73,25 @@ jobs:
     - name: Publish the library and run the C smoke test
       run: ./scripts/native-smoke.sh
 
-  # The CLI as a native AOT binary, one per RID. Native AOT cannot cross-compile between operating systems, so each RID
-  # builds on a matching runner and runs the smoke script against its own binary. osx-arm64 runs on a push to main only
-  # (macOS runners are scarce); workflow_dispatch builds the other four, pull requests build none.
+  # The CLI as a native AOT tool package, one per RID. Native AOT cannot cross-compile between operating systems, so each
+  # RID packs on a matching runner. osx-arm64 runs on a push to main and on a release, where it is the one macOS job;
+  # workflow_dispatch packs the other four, pull requests none. A release runs no smoke test of its own: main's run did
+  # that on this commit, and main-green has seen it pass.
   aot-pack:
-    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    needs: main-green
+    # main-green is skipped on everything but a release, which would skip this job too without a status function.
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'release')
+        && (github.event_name != 'release' || needs.main-green.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON(github.event_name == 'push'
+          ${{ fromJSON((github.event_name == 'push' || github.event_name == 'release')
             && '[{"rid":"linux-x64","runner":"ubuntu-latest"},{"rid":"linux-arm64","runner":"ubuntu-24.04-arm"},{"rid":"win-x64","runner":"windows-latest"},{"rid":"win-arm64","runner":"windows-11-arm"},{"rid":"osx-arm64","runner":"macos-latest"}]'
             || '[{"rid":"linux-x64","runner":"ubuntu-latest"},{"rid":"linux-arm64","runner":"ubuntu-24.04-arm"},{"rid":"win-x64","runner":"windows-latest"},{"rid":"win-arm64","runner":"windows-11-arm"}]') }}
     runs-on: ${{ matrix.runner }}
-    name: AOT CLI (${{ matrix.rid }})
+    name: AOT pack (${{ matrix.rid }})
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,14 +99,18 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # MinVer derives the version from tags, so the full tag list must be present.
+      - run: git fetch --prune --tags
+        shell: bash
+
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          cache: false # never restore a cache a PR could have written
+          cache: false # this workflow publishes what these jobs build; never restore a cache a PR could have written
         env:
           MISE_JOBS: "1" # dotnet versions share one DOTNET_ROOT; installing them in parallel races
 
-      - name: Publish the native CLI for ${{ matrix.rid }}
-        run: dotnet publish src/Mermaider.Cli -c Release -r ${{ matrix.rid }}
+      - name: Pack the native tool for ${{ matrix.rid }}
+        run: dotnet pack src/Mermaider.Cli -c Release -r ${{ matrix.rid }} -o .artifacts/package-output
 
       - name: Smoke-test the native binary and report its size
         shell: bash
@@ -111,16 +120,119 @@ jobs:
           BINARY="$GITHUB_WORKSPACE/.artifacts/publish/Mermaider.Cli/release_${{ matrix.rid }}/Mermaider.Cli${EXT}"
           [[ -f "$BINARY" ]] || { echo "no native binary found"; exit 1; }
           ls -la "$BINARY"
-          # The npm packages will carry the same binary, so keep it apart from the publish folder.
+          # The npm packages will carry the same binary, so keep it apart from the .nupkg.
           mkdir -p .artifacts/native-binary
           cp "$BINARY" ".artifacts/native-binary/Mermaider.Cli${EXT}"
-          build/smoke-cli.sh "$BINARY"
+          if [[ "$GITHUB_EVENT_NAME" != "release" ]]; then
+            build/smoke-cli.sh "$BINARY"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nupkg-cli-${{ matrix.rid }}
+          path: .artifacts/package-output/*.nupkg
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binary-cli-${{ matrix.rid }}
           path: .artifacts/native-binary/*
           if-no-files-found: error
+
+  # A plain pack of the CLI emits the root package, the portable 'any' fallback and managed per-RID packages. Only the
+  # first two are kept: the real per-RID packages are the AOT ones above. A release packs these two itself, in its own job.
+  tool-pack:
+    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    name: Pack the root and portable tool packages
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - run: git fetch --prune --tags
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false # this workflow publishes what these jobs build; never restore a cache a PR could have written
+        env:
+          MISE_JOBS: "1" # dotnet versions share one DOTNET_ROOT; installing them in parallel races
+
+      - name: Pack
+        run: |
+          dotnet pack src/Mermaider.Cli -c Release -o .artifacts/cli-staging
+          mkdir -p .artifacts/package-output
+          for package in .artifacts/cli-staging/*.nupkg; do
+            name="$(basename "$package")"
+            case "$name" in
+              Mermaider.Cli.linux-*|Mermaider.Cli.win-*|Mermaider.Cli.osx-*) echo "dropping $name" ;;
+              *) echo "keeping $name"; cp "$package" .artifacts/package-output/ ;;
+            esac
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nupkg-cli-root
+          path: .artifacts/package-output/*.nupkg
+          if-no-files-found: error
+
+  # Installs the packed tool from a local feed and runs the smoke script through it, once installed and once through dnx,
+  # and checks that --version prints the package version. Not on a release, which relies on main's run of it; macOS only
+  # on a push to main.
+  tool-smoke:
+    if: >-
+      ${{ !cancelled() && needs.aot-pack.result == 'success' && needs.tool-pack.result == 'success' }}
+    needs: [aot-pack, tool-pack]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: >-
+          ${{ fromJSON(github.event_name == 'push'
+            && '["ubuntu-latest", "windows-latest", "macos-latest"]'
+            || '["ubuntu-latest", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    name: Tool smoke test (${{ matrix.os }})
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false # this workflow publishes what these jobs build; never restore a cache a PR could have written
+        env:
+          MISE_JOBS: "1" # dotnet versions share one DOTNET_ROOT; installing them in parallel races
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: nupkg-cli-*
+          path: ${{ runner.temp }}/feed
+          merge-multiple: true
+
+      # Outside the checkout: the repository's nuget.config uses package source mapping, which --add-source refuses.
+      - name: Install and run
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          temp="$RUNNER_TEMP"
+          mermaid="mermaid"
+          # On Windows a RID-specific tool installs as a mermaid.cmd shim, not mermaid.exe, and Git Bash wants a POSIX path.
+          if [[ "$RUNNER_OS" == "Windows" ]]; then temp="$(cygpath -u "$RUNNER_TEMP")"; mermaid="mermaid.cmd"; fi
+          feed="$temp/feed"
+          ls "$feed"
+          # shellcheck disable=SC2012 # the feed holds only .nupkg files, named by package id and version
+          root="$(ls "$feed" | sed -n 's/^Mermaider\.Cli\.\([0-9][^/]*\)\.nupkg$/\1/p')"
+          [ -n "$root" ] || { echo "no root package in the feed"; exit 1; }
+          echo "version $root"
+          export EXPECTED_VERSION="$root"
+          dotnet tool install Mermaider.Cli --tool-path "$temp/tool" --add-source "$feed" --version "$root"
+          ls -la "$temp/tool"
+          "$GITHUB_WORKSPACE/build/smoke-cli.sh" "$temp/tool/$mermaid"
+          # dnx takes --version for itself, so the CLI's arguments follow a --.
+          "$GITHUB_WORKSPACE/build/smoke-cli.sh" dotnet dnx "Mermaider.Cli@$root" --add-source "$feed" --yes --
 
   # Builds, tests, packs and validates pull requests and main, and pushes main's packages to GitHub Packages. The release
   # job below publishes to nuget.org.
@@ -164,7 +276,12 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ github.token }}
       run: |
-         until dotnet nuget push 'build/output/*.nupkg' -s https://nuget.pkg.github.com/nullean/index.json -k "$GITHUB_TOKEN" --skip-duplicate --no-symbols; do echo "Retrying"; sleep 1; done;
+         # The CLI's tool packages stay out: its native per-RID packages are built by the aot-pack jobs, so a root package
+         # here would point at packages this feed never gets.
+         for package in build/output/*.nupkg; do
+           case "$(basename "$package")" in Mermaider.Cli.*) echo "not pushing $package"; continue ;; esac
+           until dotnet nuget push "$package" -s https://nuget.pkg.github.com/nullean/index.json -k "$GITHUB_TOKEN" --skip-duplicate --no-symbols; do echo "Retrying"; sleep 1; done
+         done
 
   # A release publishes only a commit main proved: it waits (up to an hour) for main's ci.yml push run on the released
   # commit, and fails unless that run, macOS included, succeeded.
@@ -178,10 +295,12 @@ jobs:
     steps:
       - uses: nullean/.github/actions/require-green-main@0fb15f4b8fa934bf33af71b9127816f94ab7380a # v1.6.2
 
-  # main's build job tested this commit; pack it again (the tag gives the version), validate, and publish to nuget.org.
+  # main's build job tested this commit; pack the libraries, the root tool package and the portable one again (the tag gives
+  # the version), add the native per-RID tool packages the aot-pack jobs built from the same tag, validate, and publish to
+  # nuget.org. No tests run here.
   release:
     if: github.event_name == 'release'
-    needs: main-green
+    needs: [main-green, aot-pack]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # append the public API changes to the release notes
@@ -205,6 +324,24 @@ jobs:
       name: Build
     - run: ./build.sh generatepackages -s
       name: Generate local nuget packages
+
+    # The native per-RID packages, packed on a runner of each platform. Every one must be here: the root package points at
+    # all of them, so a release without one would publish a tool that cannot install on that platform.
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: nupkg-cli-*
+        path: build/output
+        merge-multiple: true
+    - name: Check the native packages are all there
+      shell: bash
+      env:
+        TAG: ${{ github.event.release.tag_name }}
+      run: |
+        ls build/output
+        for rid in linux-x64 linux-arm64 win-x64 win-arm64 osx-arm64; do
+          [ -f "build/output/Mermaider.Cli.$rid.$TAG.nupkg" ] || { echo "::error::Mermaider.Cli.$rid.$TAG.nupkg is missing"; exit 1; }
+        done
+
     - run: ./build.sh validatepackages -s
       name: "validate *.nupkg files that were created"
     - run: ./build.sh generateapichanges -s
@@ -219,10 +356,23 @@ jobs:
       with:
         user: ${{ secrets.NUGET_USER }}
 
-    - run: dotnet nuget push 'build/output/*.nupkg' -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json --skip-duplicate --no-symbols
-      name: release to nuget.org
+    # The root tool package points at the per-RID ones, so it goes last: nobody can install a root package whose RID
+    # packages are not there yet.
+    - name: release to nuget.org
+      shell: bash
       env:
         NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        TAG: ${{ github.event.release.tag_name }}
+      run: |
+        push() {
+          dotnet nuget push "$1" -k "$NUGET_API_KEY" -s https://api.nuget.org/v3/index.json --skip-duplicate --no-symbols
+        }
+        root="build/output/Mermaider.Cli.$TAG.nupkg"
+        [ -f "$root" ] || { echo "::error::$root is missing"; exit 1; }
+        for package in build/output/*.nupkg; do
+          [ "$package" = "$root" ] || push "$package"
+        done
+        push "$root"
 
     # After the push, so the notes gain the API changes only once the packages are out. The notes themselves are the
     # draft release-drafter kept from the merged pull requests; a re-run appends nothing twice.

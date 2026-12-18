@@ -9,11 +9,17 @@
     <PackageTags>mermaid;diagram;svg;cli;tool</PackageTags>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>mermaid</ToolCommandName>
+    <PackageId>Mermaider.Cli</PackageId>
+    <!-- Native AOT tool packaging, as nullean/judy does it: one package per RID, each built on a matching runner, plus a
+         framework-dependent 'any' fallback. The binary keeps the assembly name, Mermaider.Cli, on every platform. -->
+    <RuntimeIdentifiers>linux-x64;linux-arm64;win-x64;win-arm64;osx-arm64;any</RuntimeIdentifiers>
+    <ToolPackageRuntimeIdentifiers>linux-x64;linux-arm64;win-x64;win-arm64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
+    <RollForward>Major</RollForward>
     <NoWarn>CS1591</NoWarn>
   </PropertyGroup>
-  <!-- Native AOT only when a RID is targeted (dotnet publish -r <rid>); a plain build and the framework-dependent tool
-       package stay as they were. -->
-  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+  <!-- Native AOT only when a RID is targeted (dotnet publish or pack -r <rid>); otherwise these would be baked into the
+       portable fallback's runtimeconfig.json. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'any'">
     <PublishAot>true</PublishAot>
     <PublishSelfContained>true</PublishSelfContained>
     <StripSymbols>true</StripSymbols>

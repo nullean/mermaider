@@ -3,6 +3,7 @@
 # Usage: build/smoke-cli.sh <command that runs the CLI>...
 #   build/smoke-cli.sh "$PWD"/.artifacts/publish/Mermaider.Cli/release_osx-arm64/Mermaider.Cli
 #   build/smoke-cli.sh dotnet "$PWD"/.artifacts/bin/Mermaider.Cli/release_net11.0/Mermaider.Cli.dll
+# Set EXPECTED_VERSION to the package version (0.5.0, 0.5.1-canary.0.3) and --version must print exactly that.
 # Exit codes of the CLI: 0 rendered, 1 bad diagram syntax, a missing file or a bad option, 2 an SVG or unexpected error.
 # Runs on bash 3.2 (macOS) and Git Bash (Windows).
 set -euo pipefail
@@ -37,6 +38,10 @@ printf 'this is not a diagram\n' > bad.mmd
 run "$@" --version
 [ "$code" -eq 0 ] || fail "--version should exit 0"
 [ -n "$out" ] || fail "--version should print a version"
+case "$out" in 0.0.0*) fail "--version printed the assembly version $out, not the package version" ;; esac
+if [ -n "${EXPECTED_VERSION:-}" ] && [ "$out" != "$EXPECTED_VERSION" ]; then
+  fail "--version printed $out, expected $EXPECTED_VERSION"
+fi
 
 run "$@" --list-themes
 [ "$code" -eq 0 ] || fail "--list-themes should exit 0"
