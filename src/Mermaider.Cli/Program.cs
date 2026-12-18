@@ -11,7 +11,15 @@ if (args.Contains("--help") || args.Contains("-h"))
 
 if (args.Contains("--version"))
 {
-	Console.WriteLine(typeof(MermaidRenderer).Assembly.GetName().Version);
+	// The package version MinVer stamps (0.5.0, 0.5.1-canary.0.3), without the +commit build metadata; the assembly
+	// version is always 0.0.0.0.
+	var version = typeof(Program)
+		.Assembly
+		.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+		.OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+		.FirstOrDefault()?.InformationalVersion ?? "unknown";
+	var plus = version.IndexOf('+');
+	Console.WriteLine(plus < 0 ? version : version[..plus]);
 	return 0;
 }
 

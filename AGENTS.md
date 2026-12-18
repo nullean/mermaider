@@ -127,6 +127,12 @@ Hosts may raise limits selectively or set `Limits = ResourceLimits.Unlimited` fo
   - `--theme <name>`, `--transparent`, `--list-themes`, `--output <file>`
   - `--style <quiet|blueprint|tonal>`, `--no-gradient`, `--tint <0.5-1.5>`, `--elevation <0|1|2>`
   - Exit codes: 0 rendered; 1 bad diagram syntax, a missing file or a bad option; 2 an SVG error or an unexpected one
-  - Native AOT: `dotnet publish src/Mermaider.Cli -c Release -r <rid>` (`PublishAot` is on only when a RID is set; the plain
-    build and the tool package stay framework-dependent). `build/smoke-cli.sh <command>` smoke-tests a built CLI; the `aot-pack`
-    CI job runs it per RID (linux-x64, linux-arm64, win-x64, win-arm64, osx-arm64) and uploads the binary as `binary-cli-<rid>`
+  - Tool packages (as judy ships its tool): `dotnet pack src/Mermaider.Cli -c Release -r <rid>` packs the native AOT package
+    `Mermaider.Cli.<rid>` (`PublishAot` is on only when a RID is set); a plain pack emits the root `Mermaider.Cli` (command
+    `mermaid`, points at the others) and the framework-dependent `Mermaider.Cli.any`, plus managed per-RID packages that
+    `./build.sh generatepackages` drops. `dotnet tool install -g Mermaider.Cli` picks the package for the platform, else `any`.
+    `build/smoke-cli.sh <command>` smoke-tests a built CLI (set `EXPECTED_VERSION` to assert `--version`); the `aot-pack` CI job
+    packs and smokes each RID (linux-x64, linux-arm64, win-x64, win-arm64, osx-arm64) and uploads `nupkg-cli-<rid>` and
+    `binary-cli-<rid>`; `tool-smoke` installs the packed tool from a local feed on each OS. A release packs every RID, then pushes
+    the root package last. `./build.sh validatepackages` checks the root and native packages by their shape (they hold no
+    managed assembly for nupkg-validator) and `generateapichanges` skips the tool packages (an executable has no public API)
