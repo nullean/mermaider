@@ -81,7 +81,7 @@ jobs:
     needs: main-green
     # main-green is skipped on everything but a release, which would skip this job too without a status function.
     if: >-
-      ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'release')
+      ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'release')
         && (github.event_name != 'release' || needs.main-green.result == 'success') }}
     strategy:
       fail-fast: false
@@ -142,7 +142,7 @@ jobs:
   # A plain pack of the CLI emits the root package, the portable 'any' fallback and managed per-RID packages. Only the
   # first two are kept: the real per-RID packages are the AOT ones above. A release packs these two itself, in its own job.
   tool-pack:
-    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     name: Pack the root and portable tool packages
     timeout-minutes: 20
