@@ -11,6 +11,18 @@
     <ToolCommandName>mermaid</ToolCommandName>
     <NoWarn>CS1591</NoWarn>
   </PropertyGroup>
+  <!-- Native AOT only when a RID is targeted (dotnet publish -r <rid>); a plain build and the framework-dependent tool
+       package stay as they were. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishAot>true</PublishAot>
+    <PublishSelfContained>true</PublishSelfContained>
+    <StripSymbols>true</StripSymbols>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EventSourceSupport>false</EventSourceSupport>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="../Mermaider/Mermaider.csproj" />
   </ItemGroup>

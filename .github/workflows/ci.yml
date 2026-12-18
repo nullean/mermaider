@@ -2,6 +2,7 @@ name: Always be deploying
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -71,6 +72,55 @@ jobs:
 
     - name: Publish the library and run the C smoke test
       run: ./scripts/native-smoke.sh
+
+  # The CLI as a native AOT binary, one per RID. Native AOT cannot cross-compile between operating systems, so each RID
+  # builds on a matching runner and runs the smoke script against its own binary. osx-arm64 runs on a push to main only
+  # (macOS runners are scarce); workflow_dispatch builds the other four, pull requests build none.
+  aot-pack:
+    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON(github.event_name == 'push'
+            && '[{"rid":"linux-x64","runner":"ubuntu-latest"},{"rid":"linux-arm64","runner":"ubuntu-24.04-arm"},{"rid":"win-x64","runner":"windows-latest"},{"rid":"win-arm64","runner":"windows-11-arm"},{"rid":"osx-arm64","runner":"macos-latest"}]'
+            || '[{"rid":"linux-x64","runner":"ubuntu-latest"},{"rid":"linux-arm64","runner":"ubuntu-24.04-arm"},{"rid":"win-x64","runner":"windows-latest"},{"rid":"win-arm64","runner":"windows-11-arm"}]') }}
+    runs-on: ${{ matrix.runner }}
+    name: AOT CLI (${{ matrix.rid }})
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false # never restore a cache a PR could have written
+        env:
+          MISE_JOBS: "1" # dotnet versions share one DOTNET_ROOT; installing them in parallel races
+
+      - name: Publish the native CLI for ${{ matrix.rid }}
+        run: dotnet publish src/Mermaider.Cli -c Release -r ${{ matrix.rid }}
+
+      - name: Smoke-test the native binary and report its size
+        shell: bash
+        run: |
+          EXT=""
+          [[ "$RUNNER_OS" == "Windows" ]] && EXT=".exe"
+          BINARY="$GITHUB_WORKSPACE/.artifacts/publish/Mermaider.Cli/release_${{ matrix.rid }}/Mermaider.Cli${EXT}"
+          [[ -f "$BINARY" ]] || { echo "no native binary found"; exit 1; }
+          ls -la "$BINARY"
+          # The npm packages will carry the same binary, so keep it apart from the publish folder.
+          mkdir -p .artifacts/native-binary
+          cp "$BINARY" ".artifacts/native-binary/Mermaider.Cli${EXT}"
+          build/smoke-cli.sh "$BINARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-cli-${{ matrix.rid }}
+          path: .artifacts/native-binary/*
+          if-no-files-found: error
 
   # Builds, tests, packs and validates pull requests and main, and pushes main's packages to GitHub Packages. The release
   # job below publishes to nuget.org.

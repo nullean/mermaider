@@ -126,3 +126,7 @@ Hosts may raise limits selectively or set `Limits = ResourceLimits.Unlimited` fo
 - CLI: `mermaid [options] [input-file]` — reads from stdin or file, writes SVG to stdout or file
   - `--theme <name>`, `--transparent`, `--list-themes`, `--output <file>`
   - `--style <quiet|blueprint|tonal>`, `--no-gradient`, `--tint <0.5-1.5>`, `--elevation <0|1|2>`
+  - Exit codes: 0 rendered; 1 bad diagram syntax, a missing file or a bad option; 2 an SVG error or an unexpected one
+  - Native AOT: `dotnet publish src/Mermaider.Cli -c Release -r <rid>` (`PublishAot` is on only when a RID is set; the plain
+    build and the tool package stay framework-dependent). `build/smoke-cli.sh <command>` smoke-tests a built CLI; the `aot-pack`
+    CI job runs it per RID (linux-x64, linux-arm64, win-x64, win-arm64, osx-arm64) and uploads the binary as `binary-cli-<rid>`
