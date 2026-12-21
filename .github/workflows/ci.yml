@@ -81,7 +81,7 @@ jobs:
     needs: main-green
     # main-green is skipped on everything but a release, which would skip this job too without a status function.
     if: >-
-      ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'release')
+      ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'release')
         && (github.event_name != 'release' || needs.main-green.result == 'success') }}
     strategy:
       fail-fast: false
