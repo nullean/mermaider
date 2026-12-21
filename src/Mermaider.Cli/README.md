@@ -12,8 +12,18 @@ command line. Pure .NET, no browser.
 ## Install
 
 ```sh
-dotnet tool install -g Mermaider.Cli
+dotnet tool install -g Mermaider.Cli   # the command is `mermaid`
 ```
+
+The same native binary ships on npm as `@nullean/mermaider` with the next release. The command there is `mermaider`,
+because the official `mermaid` package already owns the `mermaid` bin:
+
+```sh
+npm install -g @nullean/mermaider   # the command is `mermaider`
+npx @nullean/mermaider --version
+```
+
+Every example below uses `mermaid`. Run `mermaider` when you installed from npm.
 
 ## Quick start
 

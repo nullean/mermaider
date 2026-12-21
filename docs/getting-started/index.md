@@ -74,12 +74,15 @@ Set `AsciiOptions.Ascii = true` for plain ASCII instead of box-drawing character
 The `Mermaider.Cli` tool renders a file or standard input to SVG:
 
 ```bash
-dotnet tool install -g Mermaider.Cli
+dotnet tool install -g Mermaider.Cli   # the command is `mermaid`
 
 mermaid diagram.mmd -o diagram.svg
 mermaid diagram.mmd -t github-dark --style blueprint -o diagram.svg
 echo 'graph TD; A-->B' | mermaid > diagram.svg
 ```
+
+With the next release the same native binary also ships on npm as `@nullean/mermaider`, with the command `mermaider`:
+`npm install -g @nullean/mermaider`, or `npx @nullean/mermaider diagram.mmd -o diagram.svg`.
 
 | Flag | Effect |
 |---|---|

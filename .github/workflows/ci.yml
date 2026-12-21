@@ -234,6 +234,108 @@ jobs:
           # dnx takes --version for itself, so the CLI's arguments follow a --.
           "$GITHUB_WORKSPACE/build/smoke-cli.sh" dotnet dnx "Mermaider.Cli@$root" --add-source "$feed" --yes --
 
+  # The CLI on npm: one package per platform (@nullean/mermaider-<os>-<cpu>) holding the native binary the aot-pack jobs
+  # built, and @nullean/mermaider, which launches the right one as the command `mermaider` (the dotnet tool keeps `mermaid`,
+  # which clashes with the official mermaid package's bin). The version is the NuGet packages': the linux-x64 package's
+  # file name carries the MinVer version. osx-arm64 builds on a push and a release but not on workflow_dispatch, so only
+  # a push or a release must find all five; the other runs pack the four they have, and those tarballs are never published.
+  npm-pack:
+    needs: [aot-pack]
+    if: ${{ !cancelled() && needs.aot-pack.result == 'success' }}
+    runs-on: ubuntu-latest
+    name: Pack the npm packages
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false # this workflow publishes what these jobs build; never restore a cache a PR could have written
+        env:
+          MISE_JOBS: "1" # dotnet versions share one DOTNET_ROOT; installing them in parallel races
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: binary-cli-*
+          path: binaries
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nupkg-cli-linux-x64
+          path: nupkg
+
+      - name: Read the version from the linux-x64 package
+        id: version
+        shell: bash
+        run: |
+          # shellcheck disable=SC2012 # the folder holds one .nupkg, named by package id, RID and version
+          version="$(ls nupkg | sed -n 's/^Mermaider\.Cli\.linux-x64\.\([0-9][^/]*\)\.nupkg$/\1/p')"
+          [ -n "$version" ] || { echo "no linux-x64 package"; exit 1; }
+          echo "version $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: nullean/.github/actions/npm-pack@6cc1a2323158b7d8ee4447d816c3fb0fa2b585ca # v1.8.0
+        with:
+          tool: mermaider
+          binary: Mermaider.Cli
+          version: ${{ steps.version.outputs.version }}
+          description: "Render Mermaid diagrams to SVG, or draw them as text, from the command line. A native binary: no browser and no .NET runtime."
+          artifacts-path: binaries
+          output-path: .artifacts/npm
+          require-all: ${{ github.event_name == 'push' || github.event_name == 'release' }}
+          readme: npm/mermaider/README.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: .artifacts/npm/*.tgz
+          if-no-files-found: error
+          retention-days: 1 # only the release job in this same run reads them
+
+  # Installs the packed npm packages the way a user does and runs the CLI smoke test through the launcher. Not on a
+  # release, which relies on main's run of it; macOS only on a push to main, the one run that packs its package besides a
+  # release.
+  npm-smoke:
+    if: ${{ !cancelled() && github.event_name != 'release' && needs.npm-pack.result == 'success' }}
+    needs: [npm-pack]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: >-
+          ${{ fromJSON(github.event_name == 'push'
+            && '["ubuntu-latest", "windows-latest", "macos-latest"]'
+            || '["ubuntu-latest", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    name: npm smoke test (${{ matrix.os }})
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false # this workflow publishes what these jobs build; never restore a cache a PR could have written
+        env:
+          MISE_JOBS: "1" # dotnet versions share one DOTNET_ROOT; installing them in parallel races
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/npm
+
+      - uses: nullean/.github/actions/npm-smoke@6cc1a2323158b7d8ee4447d816c3fb0fa2b585ca # v1.8.0
+        env:
+          EXPECTED_VERSION: ${{ needs.npm-pack.outputs.version }} # smoke-cli.sh checks that --version prints exactly this
+        with:
+          tool: mermaider
+          packages-path: ${{ runner.temp }}/npm
+          smoke-script: build/smoke-cli.sh
+
   # Builds, tests, packs and validates pull requests and main, and pushes main's packages to GitHub Packages. The release
   # job below publishes to nuget.org.
   build:
@@ -300,7 +402,7 @@ jobs:
   # nuget.org. No tests run here.
   release:
     if: github.event_name == 'release'
-    needs: [main-green, aot-pack]
+    needs: [main-green, aot-pack, npm-pack]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # append the public API changes to the release notes
@@ -332,6 +434,10 @@ jobs:
         pattern: nupkg-cli-*
         path: build/output
         merge-multiple: true
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: npm-packages
+        path: ${{ runner.temp }}/npm # absolute: npm reads a relative 'npm/x.tgz' as the GitHub repository npm/x.tgz
     - name: Check the native packages are all there
       shell: bash
       env:
@@ -341,6 +447,15 @@ jobs:
         for rid in linux-x64 linux-arm64 win-x64 win-arm64 osx-arm64; do
           [ -f "build/output/Mermaider.Cli.$rid.$TAG.nupkg" ] || { echo "::error::Mermaider.Cli.$rid.$TAG.nupkg is missing"; exit 1; }
         done
+        # The npm packages carry the tag's version too, and a release packs all six.
+        ls "$RUNNER_TEMP/npm"
+        for package in "$RUNNER_TEMP"/npm/*.tgz; do
+          case "$(basename "$package")" in
+            *"-$TAG.tgz") ;;
+            *) echo "::error::$(basename "$package") does not have version $TAG"; exit 1 ;;
+          esac
+        done
+        [ "$(ls "$RUNNER_TEMP"/npm/*.tgz | wc -l)" -eq 6 ] || { echo "::error::expected six npm packages"; exit 1; }
 
     - run: ./build.sh validatepackages -s
       name: "validate *.nupkg files that were created"
@@ -373,6 +488,17 @@ jobs:
           [ "$package" = "$root" ] || push "$package"
         done
         push "$root"
+
+    # npm trusted publishing: the workflow's OIDC token is exchanged for a short-lived one, so there is no npm token, and
+    # npm's trusted publisher for each package names this file with no environment. The platform packages go first and the
+    # launcher last; a re-run skips a version npm already has. Off until the owner has created the six packages and their
+    # trusted publishers, then set the repository variable NPM_PUBLISH to true. After the NuGet push, which does not wait
+    # for it.
+    - uses: nullean/.github/actions/npm-publish@6cc1a2323158b7d8ee4447d816c3fb0fa2b585ca # v1.8.0
+      with:
+        tool: mermaider
+        packages-path: ${{ runner.temp }}/npm
+        enabled: ${{ vars.NPM_PUBLISH == 'true' }}
 
     # After the push, so the notes gain the API changes only once the packages are out. The notes themselves are the
     # draft release-drafter kept from the merged pull requests; a re-run appends nothing twice.

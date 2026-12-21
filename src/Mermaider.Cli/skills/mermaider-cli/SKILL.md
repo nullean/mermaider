@@ -2,7 +2,8 @@
 name: mermaider-cli
 description: >-
   Use when a script, CI job or agent needs to render a Mermaid diagram file to SVG, or draw it as text, from the
-  command line without Node or a browser. Mermaider.Cli is a .NET tool whose command is `mermaid`.
+  command line without Node or a browser. Mermaider.Cli is a .NET tool whose command is `mermaid`; on npm the same
+  binary is `@nullean/mermaider`, whose command is `mermaider`.
 ---
 
 # Mermaider.Cli
@@ -13,6 +14,10 @@ to stdout or `-o`. For rendering inside a .NET program, reference the `Mermaider
 ```bash
 dotnet tool install --global Mermaider.Cli        # or a local tool: dotnet tool install Mermaider.Cli
 ```
+
+Without .NET, the same native binary ships on npm with the next release: `npm install -g @nullean/mermaider`, or
+`npx @nullean/mermaider`. The command there is `mermaider`, because the official `mermaid` package owns the `mermaid` bin.
+Every example below uses `mermaid`; run `mermaider` after an npm install.
 
 ## The calls you need
 
