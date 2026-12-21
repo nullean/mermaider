@@ -37,7 +37,7 @@ release-drafter keeps a draft release current from the labels of merged pull req
 exactly one release label (`pr-labels.yml` enforces it). **Publishing the draft** releases: it creates the tag and runs
 `ci.yml` on it. No tests run again: `main-green` waits for main's `ci.yml` push run on the released commit and fails
 unless it passed, then the `release` job packs at the tag's version, pushes the packages to nuget.org with trusted
-publishing and appends the public API changes to the release notes. macOS runs only on pushes to main. Pushing a tag on its own does nothing. In 0.x a
+publishing, pushes the npm packages when `NPM_PUBLISH` is `true`, and appends the public API changes to the release notes. macOS runs only on pushes to main. Pushing a tag on its own does nothing. In 0.x a
 `breaking` label bumps the minor version; 1.0 is the maintainer's call. See the
 [releasing](.claude/skills/releasing/SKILL.md) and [breaking-changes](.claude/skills/breaking-changes/SKILL.md)
 skills, and `mise run release` for the current draft.
@@ -134,5 +134,10 @@ Hosts may raise limits selectively or set `Limits = ResourceLimits.Unlimited` fo
     `build/smoke-cli.sh <command>` smoke-tests a built CLI (set `EXPECTED_VERSION` to assert `--version`); the `aot-pack` CI job
     packs and smokes each RID (linux-x64, linux-arm64, win-x64, win-arm64, osx-arm64) and uploads `nupkg-cli-<rid>` and
     `binary-cli-<rid>`; `tool-smoke` installs the packed tool from a local feed on each OS. A release packs every RID, then pushes
-    the root package last. `./build.sh validatepackages` checks the root and native packages by their shape (they hold no
+    the root package last. The same binaries ship on npm: the `npm-pack` job feeds `binary-cli-<rid>` to the shared
+    `npm-pack` action (nullean/.github, pinned by SHA) for `@nullean/mermaider` (command `mermaider`, since the dotnet
+    tool's `mermaid` clashes with the official `mermaid` package) plus five `@nullean/mermaider-<os>-<cpu>` packages at the
+    NuGet version; `npm-smoke` runs `build/smoke-cli.sh` through the launcher on each OS; the release job publishes them with
+    `npm-publish`, with no `environment:` (the npm trusted publishers name ci.yml and none), only when the repository
+    variable `NPM_PUBLISH` is `true`. `./build.sh validatepackages` checks the root and native packages by their shape (they hold no
     managed assembly for nupkg-validator) and `generateapichanges` skips the tool packages (an executable has no public API)

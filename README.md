@@ -27,6 +27,9 @@ Or the command line tool, which installs as `mermaid`:
 dotnet tool install -g Mermaider.Cli
 ```
 
+With the next release the same native binary also ships on npm as `@nullean/mermaider`, whose command is `mermaider`
+(`npm install -g @nullean/mermaider`, or `npx @nullean/mermaider`).
+
 ## Quick start
 
 ```csharp

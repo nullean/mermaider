@@ -12,6 +12,7 @@ DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1"
 dotnet = ["""{{ read_file(path='global.json') | split(pat='"version"') | nth(n=1) | split(pat='"') | nth(n=1) }}"""]
 gh = "latest"
 zizmor = "1"
+node = "24" # npm packaging: the shared npm-pack, npm-smoke and npm-publish actions (nullean/.github); npm 11.5.1 or newer for trusted publishing
 
 [tasks.setup]
 description = "Restore the local .NET tools (minver, nupkg-validator, assembly-differ, ...)"
