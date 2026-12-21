@@ -26,6 +26,8 @@ run() {
   out="$("$@" 2>&1 < "$stdin_from")"
   code=$?
   set -e
+  # `dotnet dnx` on macOS prints this notice before the CLI starts; it is not the CLI's output.
+  out="$(printf '%s\n' "$out" | grep -v '^Skipping NuGet package signature verification\.$' || true)"
   printf '$ %s\n%s\n[exit %s]\n' "$*" "$(printf '%s' "$out" | head -c 400)" "$code"
 }
 
