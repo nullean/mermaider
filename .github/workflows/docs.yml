@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up .NET
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache: false # this workflow publishes what it builds; never restore a cache a PR could have written
         env:
@@ -37,7 +37,7 @@ jobs:
 
       # The design-system layout is behind a feature flag, read from the environment only.
       - name: Build documentation
-        uses: elastic/docs-builder@d30eae1282160bde16e683773da7ed14b254666c # 1.90.2
+        uses: elastic/docs-builder@55022cf7d4c0d15a31a9c242b4cb1d085e25b1d3 # 1.91.0
         env:
           FEATURE_NAVIGATION_PREVIEW: true
 
@@ -49,7 +49,7 @@ jobs:
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: .artifacts/docs/html
 
