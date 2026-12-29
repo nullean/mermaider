@@ -56,7 +56,7 @@ internal static class SubgraphBorders
 				var layer = buf.Layers[n];
 				minLayer[g] = Math.Min(minLayer.GetValueOrDefault(g, int.MaxValue), layer);
 				maxLayer[g] = Math.Max(maxLayer.GetValueOrDefault(g, int.MinValue), layer);
-				_ = pathOf.TryAdd(g, path[..(d + 1)]);
+				_ = pathOf.TryAdd(g, path.Take(d + 1).ToArray());
 			}
 		}
 
