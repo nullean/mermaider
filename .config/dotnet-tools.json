@@ -24,14 +24,14 @@
       "rollForward": false
     },
     "curb-cli": {
-      "version": "0.16.1",
+      "version": "0.17.0",
       "commands": [
         "curb"
       ],
       "rollForward": false
     },
     "nullean.snapshots.cli": {
-      "version": "0.25.0",
+      "version": "0.28.0",
       "commands": [
         "snap"
       ],
