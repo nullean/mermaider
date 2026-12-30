@@ -395,7 +395,7 @@ jobs:
     permissions:
       actions: read # read main's ci.yml runs
     steps:
-      - uses: nullean/.github/actions/require-green-main@0fb15f4b8fa934bf33af71b9127816f94ab7380a # v1.6.2
+      - uses: nullean/.github/actions/require-green-main@6cc1a2323158b7d8ee4447d816c3fb0fa2b585ca # v1.8.0
 
   # main's build job tested this commit; pack the libraries, the root tool package and the portable one again (the tag gives
   # the version), add the native per-RID tool packages the aot-pack jobs built from the same tag, validate, and publish to
@@ -545,7 +545,7 @@ jobs:
         run: dotnet run scripts/screenshots.cs
 
       - name: Build documentation
-        uses: elastic/docs-builder@55022cf7d4c0d15a31a9c242b4cb1d085e25b1d3 # 1.91.0
+        uses: elastic/docs-builder@af655b8f3db0e13aa103f7a55bec0c877c9a44bf # 1.92.0
         env:
           FEATURE_NAVIGATION_PREVIEW: true
 
@@ -554,6 +554,6 @@ jobs:
 
   # Static analysis of these workflows (nullean/.github).
   zizmor:
-    uses: nullean/.github/.github/workflows/zizmor.yml@0fb15f4b8fa934bf33af71b9127816f94ab7380a # v1.6.2
+    uses: nullean/.github/.github/workflows/zizmor.yml@6cc1a2323158b7d8ee4447d816c3fb0fa2b585ca # v1.8.0
     permissions:
       contents: read
