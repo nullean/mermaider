@@ -558,6 +558,25 @@ mermaid input.mmd --plain --width 80
 mermaid --list-themes
 ```
 
+## <a name="dagre-layout-provider"></a>Dagre Layout Provider
+
+The optional `Mermaider.Layout.Dagre` package lays out flowcharts and state diagrams with subgraphs as mermaid's
+`layout: dagre` does: one ranking over every node, and each subgraph box fitted to its members. Your code chooses the
+provider; Mermaider does not read `layout:` in the diagram source.
+
+```bash
+dotnet add package Mermaider.Layout.Dagre
+```
+
+```csharp
+using Mermaider.Layout.Dagre;
+
+var svg = MermaidRenderer.RenderSvg(input, new RenderOptions
+{
+    LayoutProvider = new DagreLayoutProvider(),
+});
+```
+
 ## <a name="msagl-layout-provider"></a>MSAGL Layout Provider
 
 The optional `Mermaider.Layout.Msagl` package swaps in [Microsoft MSAGL](https://github.com/microsoft/automatic-graph-layout)
@@ -1130,6 +1149,7 @@ Built-in icons: `file`, `folder`, `folder-open`, `file:code`, `file:image`, `fil
 | [`Mermaider`](src/Mermaider/README.md) | the parser, layout and SVG and text renderer for all 24 diagram types | [![NuGet](https://img.shields.io/nuget/v/Mermaider?style=flat-square)](https://www.nuget.org/packages/Mermaider) |
 | [`Mermaider.Cli`](src/Mermaider.Cli/README.md) | the `mermaid` command line tool | [![NuGet](https://img.shields.io/nuget/v/Mermaider.Cli?style=flat-square)](https://www.nuget.org/packages/Mermaider.Cli) |
 | [`Sugiyama`](src/Sugiyama/README.md) | the zero-dependency layered layout engine underneath, usable on its own | [![NuGet](https://img.shields.io/nuget/v/Sugiyama?style=flat-square)](https://www.nuget.org/packages/Sugiyama) |
+| [`Mermaider.Layout.Dagre`](src/Mermaider.Layout.Dagre/README.md) | optional layout provider that follows mermaid's `layout: dagre` | [![NuGet](https://img.shields.io/nuget/v/Mermaider.Layout.Dagre?style=flat-square)](https://www.nuget.org/packages/Mermaider.Layout.Dagre) |
 | [`Mermaider.Layout.Msagl`](src/Mermaider.Layout.Msagl/README.md) | optional, legacy-compatible MSAGL layout provider | [![NuGet](https://img.shields.io/nuget/v/Mermaider.Layout.Msagl?style=flat-square)](https://www.nuget.org/packages/Mermaider.Layout.Msagl) |
 
 ## Attribution

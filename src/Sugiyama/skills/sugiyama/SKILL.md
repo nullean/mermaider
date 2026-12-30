@@ -38,6 +38,9 @@ var laidOut = HierarchicalLayout.Compute(grouped, LayoutOptions.Default with { G
 foreach (var g in laidOut.Groups) Console.WriteLine($"{g.Label}: {g.X},{g.Y} {g.Width}x{g.Height}");
 ```
 
+`CompoundLayout = CompoundLayoutMode.Flat` ranks every node in one pass, as mermaid's `layout: dagre` does, and fits
+each box to its members. The default, `Nested`, lays out each subgraph on its own.
+
 Tuning and bounding the work:
 
 ```csharp

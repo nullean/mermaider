@@ -151,6 +151,25 @@ var result = SugiyamaLayout.Compute(graph, options);
 
 The [`Sugiyama` README](https://github.com/nullean/mermaider/blob/main/src/Sugiyama/README.md) lists every option.
 
+## Dagre alternative
+
+The optional `Mermaider.Layout.Dagre` package lays out flowcharts and state diagrams with subgraphs as mermaid's
+`layout: dagre` does: one ranking over every node, and each subgraph box fitted to its members. Your code chooses the
+provider; Mermaider does not read `layout:` in the diagram source.
+
+```bash
+dotnet add package Mermaider.Layout.Dagre
+```
+
+```csharp
+using Mermaider.Layout.Dagre;
+
+var svg = MermaidRenderer.RenderSvg(input, new RenderOptions
+{
+    LayoutProvider = new DagreLayoutProvider(),
+});
+```
+
 ## MSAGL alternative
 
 The optional `Mermaider.Layout.Msagl` package swaps in Microsoft MSAGL for flowchart, state, class and ER diagrams. It is kept for compatibility with output from earlier Mermaider versions. The built-in engine is the recommended choice.
