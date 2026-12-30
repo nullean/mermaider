@@ -67,7 +67,8 @@ internal static class NestingGraphRanker
 		int realNodeCount,
 		IReadOnlyList<NetworkSimplexRanker.SimplexEdge> edges,
 		IReadOnlyList<int> topLevelLooseNodes,
-		IReadOnlyList<Group> topLevelGroups
+		IReadOnlyList<Group> topLevelGroups,
+		bool clusterOrderEdges = true
 	)
 	{
 		if (topLevelGroups.Count == 0)
@@ -173,7 +174,8 @@ internal static class NestingGraphRanker
 		// inversions (e.g. db-flow-01 Build↔Outputs: adding Outputs_bottom→Build_top
 		// conflicts with Assembler→Site etc. going the other way). One-directional cluster
 		// pairs (db-flow-03 Outputs→External, db-flow-04 Repos→Registries) are safe.
-		if (topLevelGroups.Count > 1)
+		// Not part of dagre: the flat compound layout (mermaid's dagre layout) passes clusterOrderEdges = false.
+		if (topLevelGroups.Count > 1 && clusterOrderEdges)
 		{
 			// Map every real node to its enclosing top-level group (recursively).
 			var nodeToGroup = new Dictionary<int, Group>();

@@ -228,6 +228,9 @@ from above are rerouted around its sides, clear of the title.
 `HierarchicalLayout.Compute` builds compound layouts bottom-up, one level per subgraph. Subgraph boxes cannot overlap
 each other or nodes they do not contain.
 
+`LayoutOptions.CompoundLayout = CompoundLayoutMode.Flat` selects the other mode. It ranks every node in one pass, as
+mermaid's `layout: dagre` does, and fits each box to its members. The steps below describe the default, `Nested`.
+
 1. **Lay out each subgraph on its own.** Its box is the content plus `GroupPadding` on every side and
    `GroupHeaderHeight` at the top. The box is also widened so the title has a free column beside it, where edges can
    enter without crossing the title text.

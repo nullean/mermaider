@@ -258,10 +258,12 @@ public static class HierarchicalLayout
 		IEnumerable<string> DirectNodes(LayoutSubgraph sg) => sg.NodeIds.Where(id => PathOf(id).Count > 0 && PathOf(id)[^1] == sg.Id);
 
 		var rootNodes = input.Nodes.Select(n => n.Id).Where(id => PathOf(id).Count == 0).ToList();
-		var root = LayoutLevel([], rootNodes, input.Subgraphs, true);
+		// Flat compound layout (mermaid's dagre layout): one layout of the whole graph instead of one per subgraph level.
+		var flatRoot = options.CompoundLayout == CompoundLayoutMode.Flat && input.Subgraphs.Count > 0;
+		var root = flatRoot ? FlatRoot(input, options) : LayoutLevel([], rootNodes, input.Subgraphs, true);
 
 		var before = root.Nodes.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
-		if (input.Subgraphs.Count > 0)
+		if (input.Subgraphs.Count > 0 && !flatRoot)
 		{
 			ReduceCrossingsBySwaps(root.Nodes, input, PathOf);
 			if (input.Direction is LayoutDirection.TD or LayoutDirection.BT && ReorderGroups(root, input))
@@ -1196,6 +1198,41 @@ public static class HierarchicalLayout
 					? new LayoutPoint(Point(l.X, l.Y).X, Point(l.X, l.Y).Y)
 					: null);
 		}
+	}
+
+	/// <summary>Root placement from one flat layout of the whole graph (global ranks, no per-level layering). Boxes are fitted to their members.</summary>
+	private static Placed FlatRoot(LayoutGraph input, LayoutOptions options)
+	{
+		var flatOptions = options with
+		{
+			Padding = 0,
+			SeparateComponents = false,
+			PortAwareLayout = false,
+			BalancedPlacement = true,
+			CrossingRestarts = Math.Max(options.CrossingRestarts, 16),
+		};
+		var flat = SugiyamaLayout.Compute(input, flatOptions);
+		var placed = new Placed { Width = flat.Width, Height = flat.Height, };
+		foreach (var n in flat.Nodes)
+			placed.Nodes[n.Id] = (n.X, n.Y, n.Width, n.Height);
+		for (var i = 0; i < input.Subgraphs.Count; i++)
+			placed.Groups.Add(ToGroupRect(input.Subgraphs[i], flat.Groups[i]));
+		return placed;
+	}
+
+	private static GroupRect ToGroupRect(LayoutSubgraph sg, LayoutGroupResult r)
+	{
+		var rect = new GroupRect(r.Id, r.Label, r.X, r.Y, r.Width, r.Height);
+		foreach (var id in sg.NodeIds)
+			_ = rect.NodeIds.Add(id);
+		for (var i = 0; i < sg.Children.Count; i++)
+		{
+			var child = ToGroupRect(sg.Children[i], r.Children[i]);
+			rect.Children.Add(child);
+			foreach (var id in child.NodeIds)
+				_ = rect.NodeIds.Add(id);
+		}
+		return rect;
 	}
 
 	private static GroupRect Shift(GroupRect g, double dx, double dy)

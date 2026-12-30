@@ -217,6 +217,23 @@ public sealed record LayoutOptions
 
 	/// <summary>Space reserved for a subgraph header above its content (compound layout).</summary>
 	public double GroupHeaderHeight { get; init; } = 32;
+
+	/// <summary>How <see cref="HierarchicalLayout"/> lays out a graph with subgraphs. Default: <see cref="CompoundLayoutMode.Nested"/>.</summary>
+	public CompoundLayoutMode CompoundLayout { get; init; } = CompoundLayoutMode.Nested;
+}
+
+/// <summary>How a graph with subgraphs is laid out.</summary>
+public enum CompoundLayoutMode
+{
+	/// <summary>Each subgraph is laid out on its own and placed as one box in its parent's layers.</summary>
+	Nested,
+
+	/// <summary>
+	/// As mermaid's dagre layout: one ranking over every node, each subgraph kept as one block in every layer it spans, and the
+	/// boxes fitted to their members. A subgraph whose members are far apart in the flow becomes a tall (or wide) box beside the
+	/// others.
+	/// </summary>
+	Flat,
 }
 
 // ====================================================================

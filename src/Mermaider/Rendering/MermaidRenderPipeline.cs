@@ -441,7 +441,7 @@ internal static class DiagramSvgStage
 					// For the built-in layout provider, thread the token and node cap directly into
 					// Sugiyama so hot loops can be interrupted. Custom providers get the pre-call check only.
 					var positioned = provider is DefaultLayoutProvider
-						? LightweightLayoutEngine.Layout(parsed, request.Options, strict, limits.MaxNodesAfterLayout, ct)
+						? LightweightLayoutEngine.Layout(parsed, request.Options, strict, limits.MaxNodesAfterLayout, ct: ct)
 						: provider.LayoutFlowchart(parsed, request.Options, strict);
 					sb = SvgRenderer.RenderToBuilder(positioned, context);
 					break;

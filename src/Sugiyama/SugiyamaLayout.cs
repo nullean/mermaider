@@ -55,6 +55,10 @@ public static class SugiyamaLayout
 	private static LayoutResult ComputeSingle(LayoutGraph input, LayoutOptions options)
 	{
 		using var buf = BuildBuffer(input);
+		// Flat compound layout (mermaid's dagre layout): subgraphs stay one block per layer through crossing minimisation.
+		var flat = options.CompoundLayout == CompoundLayoutMode.Flat && input.Subgraphs.Count > 0;
+		if (flat)
+			buf.NodeGroupPath = SubgraphBorders.BuildNodeGroupPaths(input, buf);
 
 		// For LR/RL, swap W/H before layout so the canonical TD pipeline uses the
 		// correct dimension per axis. The direction transform swaps them back, so
@@ -69,7 +73,7 @@ public static class SugiyamaLayout
 		if (input.Subgraphs.Count > 0)
 		{
 			var (looseNodes, groups) = BuildNestingGroups(input, buf);
-			LayerAssigner.Run(buf, options.NaturalBackEdgeRouting, looseNodes, groups, options.ReverseSourceOrder);
+			LayerAssigner.Run(buf, options.NaturalBackEdgeRouting, looseNodes, groups, options.ReverseSourceOrder, clusterOrderEdges: !flat);
 		}
 		else
 		{
@@ -125,6 +129,8 @@ public static class SugiyamaLayout
 			buf.GapSpacing = gaps;
 		}
 
+		if (flat)
+			SubgraphBorders.AddBorderNodes(buf, input);
 		var tied = options.PortAwareLayout && options.CrossingRestarts > 0 ? new List<int[]>() : null;
 		CrossingMinimizer.Run(
 			buf,
@@ -139,6 +145,8 @@ public static class SugiyamaLayout
 		if (tied is { Count: > 1 })
 			ChooseOrderByRoutedGeometry(buf, input, options, tied);
 		CoordinateAssigner.Run(buf, options.NodeSpacing, options.LayerSpacing, options.TightSourceLayering || options.BalancedPlacement);
+		if (flat)
+			SubgraphBorders.RemoveBorderEdges(buf, input);
 		if (!options.PortAwareLayout && !options.BalancedPlacement)
 			SpreadFanOutChildren(buf, options.NodeSpacing);
 
@@ -155,8 +163,20 @@ public static class SugiyamaLayout
 		if (input.Subgraphs.Count > 0)
 		{
 			CompactDisconnectedSubgraphNodes(buf, input, options.NodeSpacing);
-			FixSubgraphSpacing(buf, input);
-			FixSubgraphXSpacing(buf, input); // fixes secondary-axis (X) overlap for LR/RL layouts
+			// Stacked boxes only: in the flat layout a subgraph can stand beside others over their whole height (SubgraphBoxes.Separate checks both axes).
+			if (!flat)
+				FixSubgraphSpacing(buf, input);
+			else
+				SubgraphBoxes.FixYSpacing(buf, input);
+			if (flat)
+			{
+				SubgraphBoxes.FixXSpacing(buf, input, TopSubgraphOfNodes(buf, input));
+				SubgraphBoxes.Separate(buf, input);
+			}
+			else
+			{
+				FixSubgraphXSpacing(buf, input); // fixes secondary-axis (X) overlap for LR/RL layouts
+			}
 		}
 
 		var useSideRouting = input.Direction is LayoutDirection.LR or LayoutDirection.RL;
@@ -1094,6 +1114,18 @@ public static class SugiyamaLayout
 		}
 		foreach (var child in sg.Children)
 			CollectSubgraphYBounds(child, nodeIndex, buf, ref minY, ref maxY);
+	}
+
+	/// <summary>Node ordinal → id of the top-level subgraph that holds it (nodes outside every subgraph are left out).</summary>
+	private static Dictionary<int, string> TopSubgraphOfNodes(GraphBuffer buf, LayoutGraph input)
+	{
+		var nodeIndex = new Dictionary<string, int>(buf.RealNodeCount);
+		for (var i = 0; i < buf.RealNodeCount; i++)
+			nodeIndex[buf.NodeIds[i]] = i;
+		var nodeSubgraph = new Dictionary<int, string>(buf.RealNodeCount);
+		foreach (var sg in input.Subgraphs)
+			MapNodesToTopSubgraph(sg, sg.Id, nodeIndex, nodeSubgraph);
+		return nodeSubgraph;
 	}
 
 	/// <summary>
