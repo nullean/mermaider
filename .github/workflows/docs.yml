@@ -37,7 +37,7 @@ jobs:
 
       # The design-system layout is behind a feature flag, read from the environment only.
       - name: Build documentation
-        uses: elastic/docs-builder@55022cf7d4c0d15a31a9c242b4cb1d085e25b1d3 # 1.91.0
+        uses: elastic/docs-builder@af655b8f3db0e13aa103f7a55bec0c877c9a44bf # 1.92.0
         env:
           FEATURE_NAVIGATION_PREVIEW: true
 
