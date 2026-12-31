@@ -191,7 +191,7 @@ internal static class SequenceSvgRenderer
 		foreach (var message in diagram.Messages)
 		{
 			if (message.IsSelf && message.Label.Length > 0)
-				width = Math.Max(width, message.X1 + LoopWidth + LoopLabelGap + ds.EdgeLabelSize(message.Label).Width + LabelMargin);
+				width = Math.Max(width, message.X1 + LoopWidth + LoopLabelGap + ds.EdgeLabelRoom(message.Label) + LabelMargin);
 		}
 
 		return width;

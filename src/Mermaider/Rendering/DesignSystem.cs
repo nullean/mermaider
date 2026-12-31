@@ -526,6 +526,14 @@ internal sealed partial class DesignSystem
 	private static (double Width, double Height) EdgeLabelBox(MultilineMetrics metrics) =>
 		(LabelBoxWidth(metrics.Width), Math.Max(PillHeight, metrics.Height + 6));
 
+	/// <summary>Width of the widest box any preset draws for <paramref name="text"/>: layout reserves this much, so it never depends on the preset.</summary>
+	internal double EdgeLabelRoom(string text)
+	{
+		var px = Px(TypeRole.Caption);
+		var width = TextMetrics.MeasureMultiline(text.AsSpan(), px, 600).Width * FontWidths.Correction(_font);
+		return LabelBoxWidth(Math.Max(width, TextMetrics.EstimateMonoMultilineWidth(text, px)));
+	}
+
 	/// <summary>Size of the edge label text in the font it is drawn in.</summary>
 	private MultilineMetrics MeasureEdgeLabel(string text)
 	{

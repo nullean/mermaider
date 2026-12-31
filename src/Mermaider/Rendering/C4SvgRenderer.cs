@@ -105,7 +105,7 @@ internal static class C4SvgRenderer
 		var rootBoundaries = new List<PlacedBoundary>();
 		var ordinal = 0;
 
-		var layout = new LayoutState(diagram, texts, placements, relationAnchors);
+		var layout = new LayoutState(diagram, ds, texts, placements, relationAnchors);
 		_ = layout.LayoutNodes(diagram.RootNodes, Margin, contentTop, rootBoundaries, 0, ref ordinal);
 
 		// lanes routed over a row may need room above the content: shift everything down until they clear the title
@@ -150,7 +150,7 @@ internal static class C4SvgRenderer
 				maxY = Math.Max(maxY, pt.Y);
 			}
 
-			var labelW = rel.Label is { Length: > 0 } ? ds.EdgeLabelSize(LabelText(rel)).Width : 0;
+			var labelW = LabelRoom(ds, rel);
 			maxX = Math.Max(maxX, route.LabelAt.X + (route.Self ? labelW : labelW / 2));
 			maxY = Math.Max(maxY, route.LabelAt.Y + DesignSystem.PillHeight);
 		}
@@ -192,6 +192,7 @@ internal static class C4SvgRenderer
 
 	private sealed class LayoutState(
 		C4Diagram diagram,
+		DesignSystem ds,
 		Dictionary<string, ElementText> texts,
 		Dictionary<string, PlacedElement> placements,
 		Dictionary<string, PlacedElement> relationAnchors
@@ -333,7 +334,7 @@ internal static class C4SvgRenderer
 			foreach (var rel in diagram.Relations)
 			{
 				if ((a.Contains(rel.From) && b.Contains(rel.To)) || (b.Contains(rel.From) && a.Contains(rel.To)))
-					widest = Math.Max(widest, DesignSystem.LabelBoxWidth(LabelWidth(rel)));
+					widest = Math.Max(widest, LabelRoom(ds, rel));
 			}
 
 			return Math.Max(GapX, widest + 32);
@@ -720,8 +721,7 @@ internal static class C4SvgRenderer
 
 	private static string LabelText(C4Relation rel) => rel.Technology is { Length: > 0 } t ? $"{rel.Label} [{t}]" : rel.Label ?? "";
 
-	private static double LabelWidth(C4Relation rel) =>
-		rel.Label is { Length: > 0 } ? TextMetrics.MeasureTextWidth(LabelText(rel), DesignSystem.Px(TypeRole.Caption), 600) : 0;
+	private static double LabelRoom(DesignSystem ds, C4Relation rel) => rel.Label is { Length: > 0 } ? ds.EdgeLabelRoom(LabelText(rel)) : 0;
 
 	private static void AppendRelationLabel(StringBuilder sb, DesignSystem ds, C4Relation rel, Route route)
 	{
