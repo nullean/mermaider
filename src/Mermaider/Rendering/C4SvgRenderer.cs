@@ -150,7 +150,7 @@ internal static class C4SvgRenderer
 				maxY = Math.Max(maxY, pt.Y);
 			}
 
-			var labelW = DesignSystem.LabelBoxWidth(LabelWidth(rel));
+			var labelW = rel.Label is { Length: > 0 } ? ds.EdgeLabelSize(LabelText(rel)).Width : 0;
 			maxX = Math.Max(maxX, route.LabelAt.X + (route.Self ? labelW : labelW / 2));
 			maxY = Math.Max(maxY, route.LabelAt.Y + DesignSystem.PillHeight);
 		}
@@ -728,7 +728,7 @@ internal static class C4SvgRenderer
 		if (rel.Label is not { Length: > 0 })
 			return;
 
-		var cx = route.Self ? route.LabelAt.X + (DesignSystem.LabelBoxWidth(LabelWidth(rel)) / 2) : route.LabelAt.X;
+		var cx = route.Self ? route.LabelAt.X + (ds.EdgeLabelSize(LabelText(rel)).Width / 2) : route.LabelAt.X;
 		// halo labels have no box, so on a horizontal run they sit just above the line instead of on it
 		var cy = ds.Spec.Label == LabelKind.Halo && !route.Self && !route.LabelOnVertical ? route.LabelAt.Y - (DesignSystem.PillHeight / 2) : route.LabelAt.Y;
 		_ = sb.Append("\n<g class=\"edge-label\" data-from=\"");

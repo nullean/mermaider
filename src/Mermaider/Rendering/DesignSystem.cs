@@ -71,6 +71,7 @@ internal sealed partial class DesignSystem
 	internal int Elevation { get; }
 	internal DiagramColors Colors { get; }
 
+	private readonly string _font;
 	private readonly string[] _autoPalette;
 	private readonly Dictionary<string, string> _gradients = [with(StringComparer.Ordinal)];
 	private readonly SortedDictionary<string, string> _markers = [with(StringComparer.Ordinal)];
@@ -108,8 +109,9 @@ internal sealed partial class DesignSystem
 		return "m" + hash.ToString("x8", CultureInfo.InvariantCulture) + "-";
 	}
 
-	internal DesignSystem(DiagramColors colors, DesignInputs inputs)
+	internal DesignSystem(DiagramColors colors, DesignInputs inputs, string font)
 	{
+		_font = font;
 		Colors = colors;
 		Spec = inputs.Spec;
 		Gradient = inputs.Gradient;
@@ -121,7 +123,7 @@ internal sealed partial class DesignSystem
 		Neutral = ColorFamily.Neutral(TintStrength);
 	}
 
-	internal static DesignSystem For(SvgRenderContext context) => new(context.Styles.Colors, context.Styles.Design);
+	internal static DesignSystem For(SvgRenderContext context) => new(context.Styles.Colors, context.Styles.Design, context.Styles.Font);
 
 	// ====================================================================
 	// Families
@@ -519,10 +521,22 @@ internal sealed partial class DesignSystem
 	/// The box <see cref="AppendEdgeLabel"/> draws for <paramref name="text"/> as a pill or chip; the halo's knock-out is smaller and fits inside
 	/// it, so this is the room an edge label takes in every preset.
 	/// </summary>
-	internal (double Width, double Height) EdgeLabelSize(string text) => EdgeLabelBox(TextMetrics.MeasureMultiline(text.AsSpan(), Px(TypeRole.Caption), 500));
+	internal (double Width, double Height) EdgeLabelSize(string text) => EdgeLabelBox(MeasureEdgeLabel(text));
 
 	private static (double Width, double Height) EdgeLabelBox(MultilineMetrics metrics) =>
 		(LabelBoxWidth(metrics.Width), Math.Max(PillHeight, metrics.Height + 6));
+
+	/// <summary>Size of the edge label text in the font it is drawn in.</summary>
+	private MultilineMetrics MeasureEdgeLabel(string text)
+	{
+		var px = Px(TypeRole.Caption);
+		var metrics = TextMetrics.MeasureMultiline(text.AsSpan(), px, Spec.Label == LabelKind.Chip ? 600 : 500);
+		var width = metrics.Width * FontWidths.Correction(_font);
+		// full-width characters are wider than a monospace glyph
+		if (IsMono(TypeRole.Caption) || FontWidths.IsMonospace(_font))
+			width = Math.Max(width, TextMetrics.EstimateMonoMultilineWidth(text, px));
+		return metrics with { Width = width };
+	}
 
 	/// <summary>
 	/// An edge / message label centred at (<paramref name="cx"/>, <paramref name="cy"/>) in the preset's label language:
@@ -531,7 +545,7 @@ internal sealed partial class DesignSystem
 	internal void AppendEdgeLabel(StringBuilder sb, double cx, double cy, string text, string? colorOverride = null)
 	{
 		var px = Px(TypeRole.Caption);
-		var metrics = TextMetrics.MeasureMultiline(text.AsSpan(), px, 500);
+		var metrics = MeasureEdgeLabel(text);
 		var (w, h) = EdgeLabelBox(metrics);
 		var r = Spec.Label == LabelKind.Chip ? Math.Min(6, h / 2) : h / 2;
 		switch (Spec.Label)

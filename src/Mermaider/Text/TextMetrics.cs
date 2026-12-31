@@ -59,5 +59,15 @@ internal static partial class TextMetrics
 		return new MultilineMetrics(maxWidth, lineCount * lineHeight, lineCount, lineHeight);
 	}
 
+	/// <summary>Width of the longest line of a text block set in a monospace font.</summary>
+	internal static double EstimateMonoMultilineWidth(string text, double fontSize)
+	{
+		var maxWidth = 0.0;
+		foreach (var line in FormattingTagPattern().Replace(text, "").AsSpan().EnumerateLines())
+			maxWidth = Math.Max(maxWidth, EstimateMonoTextWidth(line, fontSize));
+
+		return maxWidth;
+	}
+
 	internal static double EstimateMonoTextWidth(ReadOnlySpan<char> text, double fontSize) => text.Length * fontSize * 0.6;
 }
