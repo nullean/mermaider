@@ -18,6 +18,15 @@ internal static class SequenceSvgRenderer
 	/// <summary>Width the person glyph and its gap take in front of an actor's name (also reserved by the layout).</summary>
 	internal const double GlyphWidth = 22;
 
+	/// <summary>How far the loop of a self message reaches to the right of its lifeline.</summary>
+	private const double LoopWidth = 30;
+
+	/// <summary>Space between the loop of a self message and its label.</summary>
+	private const double LoopLabelGap = 8;
+
+	/// <summary>Least space between the label of a self message and the edge of the drawing.</summary>
+	private const double LabelMargin = 16;
+
 	internal static string Render(PositionedSequenceDiagram diagram, SvgRenderContext context)
 	{
 		var sb = RenderToBuilder(diagram, context);
@@ -35,9 +44,10 @@ internal static class SequenceSvgRenderer
 	internal static StringBuilder RenderToBuilder(PositionedSequenceDiagram diagram, SvgRenderContext context)
 	{
 		var sb = SharedStringBuilderPool.Instance.Get();
+		var ds = DesignSystem.For(context);
 		StyleBlock.AppendSvgOpenTag(
 			sb,
-			diagram.Width,
+			DrawingWidth(diagram, ds),
 			diagram.Height,
 			context.Styles.Colors,
 			context.Styles.Transparent,
@@ -45,7 +55,6 @@ internal static class SequenceSvgRenderer
 			context.DiagramType
 		);
 		StyleBlock.AppendStyleBlock(sb, context.Styles);
-		var ds = DesignSystem.For(context);
 		var strict = context.Styles.Strict is not null;
 
 		// participants that talk to each other share a cluster family; boxes and frames take the next palette slots
@@ -175,6 +184,19 @@ internal static class SequenceSvgRenderer
 			.Append("\" stroke-width=\"1.25\" />");
 	}
 
+	/// <summary>The layout does not know the font, so the label of a self message can need more room than it reserved.</summary>
+	private static double DrawingWidth(PositionedSequenceDiagram diagram, DesignSystem ds)
+	{
+		var width = diagram.Width;
+		foreach (var message in diagram.Messages)
+		{
+			if (message.IsSelf && message.Label.Length > 0)
+				width = Math.Max(width, message.X1 + LoopWidth + LoopLabelGap + ds.EdgeLabelRoom(message.Label) + LabelMargin);
+		}
+
+		return width;
+	}
+
 	private static void AppendMessage(StringBuilder sb, DesignSystem ds, PositionedSequenceMessage msg, IReadOnlyList<PositionedDestroyMarker> destroys)
 	{
 		// a message that destroys its target stops short of the cross instead of piercing it
@@ -208,9 +230,7 @@ internal static class SequenceSvgRenderer
 		var label = msg.Label;
 		if (msg.IsSelf)
 		{
-			const double loopW = 30;
 			const double loopH = 20;
-			const double labelPadding = 8;
 
 			_ = sb
 				.Append("  <polyline points=\"")
@@ -218,11 +238,11 @@ internal static class SequenceSvgRenderer
 				.Append(',')
 				.Append(msg.Y)
 				.Append(' ')
-				.Append(msg.X1 + loopW)
+				.Append(msg.X1 + LoopWidth)
 				.Append(',')
 				.Append(msg.Y)
 				.Append(' ')
-				.Append(msg.X1 + loopW)
+				.Append(msg.X1 + LoopWidth)
 				.Append(',')
 				.Append(msg.Y + loopH)
 				.Append(' ')
@@ -243,8 +263,8 @@ internal static class SequenceSvgRenderer
 			AppendAutoNumberBadge(sb, ds, ref label, msg.X1, msg.Y);
 			if (label.Length > 0)
 			{
-				var labelW = DesignSystem.LabelBoxWidth(TextMetrics.MeasureMultiline(label.AsSpan(), DesignSystem.Px(TypeRole.Caption), 500).Width);
-				ds.AppendEdgeLabel(sb, msg.X1 + loopW + labelPadding + (labelW / 2), msg.Y + (loopH / 2), label);
+				var labelW = ds.EdgeLabelSize(label).Width;
+				ds.AppendEdgeLabel(sb, msg.X1 + LoopWidth + LoopLabelGap + (labelW / 2), msg.Y + (loopH / 2), label);
 			}
 
 			_ = sb.Append('\n');
