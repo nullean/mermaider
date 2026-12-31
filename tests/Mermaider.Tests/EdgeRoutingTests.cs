@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Mermaider.Examples;
 using Mermaider.Layout;
@@ -8,7 +10,7 @@ using Mermaider.Tests.Snapshots.LayoutSkeleton;
 namespace Mermaider.Tests;
 
 /// <summary>Where edges leave and enter their boxes, and how they run next to each other.</summary>
-public class EdgeRoutingTests
+public partial class EdgeRoutingTests
 {
 	private static PositionedGraph Layout(string source)
 	{
@@ -1056,4 +1058,88 @@ public class EdgeRoutingTests
 			}
 		}
 	}
+
+	// Issue #191: the router leaves points of one run a rounding error apart, which must not tilt the line after a rounded corner.
+	[Test]
+	public void An_edge_stays_upright_after_a_rounded_corner()
+	{
+		var svg = MermaidRenderer.RenderSvg(
+			"""
+			graph TD
+			    N0 --> N1
+			    N0 --> N2
+			    N0 --> N3
+			    N0 --> N4
+			    N0 --> N5
+			    N0 --> N6
+			    N0 --> N7
+			    N0 --> N8
+			    N9 --> N10
+			    N9 --> N11
+			    N12 --> N13
+			    N12 --> N14
+			    N1 --> N10
+			    N1 --> N11
+			    N10 --> N12
+			    N10 --> N15
+			    N2 --> N16
+			    N2 --> N17
+			    N11 --> N13
+			    N11 --> N14
+			    N7 --> N9
+			    N7 --> N18
+			"""
+		);
+
+		SlantedRuns(svg).Should().BeEmpty();
+	}
+
+	[Test]
+	public void An_ER_line_stays_upright_after_a_rounded_corner()
+	{
+		var svg = MermaidRenderer.RenderSvg(
+			"""
+			erDiagram
+			    N1 ||--o{ N5 : x
+			    N4 ||--o{ N5 : x
+			    N7 ||--o{ N8 : x
+			    N3 ||--o{ N8 : x
+			    N1 ||--o{ N3 : x
+			    N6 ||--o{ N8 : x
+			    N2 ||--o{ N3 : x
+			    N0 ||--o{ N1 : x
+			    N6 ||--o{ N7 : x
+			    N2 ||--o{ N6 : x
+			"""
+		);
+
+		SlantedRuns(svg).Should().BeEmpty();
+	}
+
+	/// <summary>The straight runs of every drawn edge that are neither level nor upright.</summary>
+	private static List<string> SlantedRuns(string svg)
+	{
+		var slanted = new List<string>();
+		foreach (Match path in EdgePath().Matches(svg))
+		{
+			double x = 0, y = 0;
+			foreach (Match command in PathCommand().Matches(path.Groups[1].Value))
+			{
+				var numbers = command.Groups[2].Value.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
+				var toX = double.Parse(numbers[^2], CultureInfo.InvariantCulture);
+				var toY = double.Parse(numbers[^1], CultureInfo.InvariantCulture);
+				if (command.Groups[1].Value == "L" && Math.Abs(toX - x) > 0.5 && Math.Abs(toY - y) > 0.5)
+					slanted.Add($"({x}, {y}) to ({toX}, {toY})");
+				(x, y) = (toX, toY);
+			}
+		}
+
+		return slanted;
+	}
+
+	[GeneratedRegex(@"<path class=""(?:edge|er-relationship)""[^>]*\sd=""([^""]+)""", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+	private static partial Regex EdgePath();
+
+	[GeneratedRegex(@"([A-Z])([^A-Z]*)", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+	private static partial Regex PathCommand();
 }

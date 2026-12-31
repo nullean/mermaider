@@ -253,11 +253,13 @@ internal static class SvgRenderer
 		_ = sb.Append(" />");
 	}
 
+	private const double OrthogonalTolerance = 0.5;
+
 	internal static bool IsOrthogonal(IReadOnlyList<Point> pts)
 	{
 		for (var i = 1; i < pts.Count; i++)
 		{
-			if (Math.Abs(pts[i].X - pts[i - 1].X) > 0.5 && Math.Abs(pts[i].Y - pts[i - 1].Y) > 0.5)
+			if (Heading(pts[i].X - pts[i - 1].X) != 0 && Heading(pts[i].Y - pts[i - 1].Y) != 0)
 				return false;
 		}
 		return true;
@@ -276,10 +278,10 @@ internal static class SvgRenderer
 			var prev = points[i - 1];
 			var cur = points[i];
 			var next = points[i + 1];
-			var inDx = Math.Sign(cur.X - prev.X);
-			var inDy = Math.Sign(cur.Y - prev.Y);
-			var outDx = Math.Sign(next.X - cur.X);
-			var outDy = Math.Sign(next.Y - cur.Y);
+			var inDx = Heading(cur.X - prev.X);
+			var inDy = Heading(cur.Y - prev.Y);
+			var outDx = Heading(next.X - cur.X);
+			var outDy = Heading(next.Y - cur.Y);
 			if (inDx == outDx && inDy == outDy)
 				continue; // collinear point
 			var inLen = Math.Abs(cur.X - prev.X) + Math.Abs(cur.Y - prev.Y);
@@ -310,6 +312,9 @@ internal static class SvgRenderer
 		AppendHops(sb, from, last, uprights);
 		_ = sb.Append(" L").Append(last.X).Append(',').Append(last.Y);
 	}
+
+	/// <summary>The direction of <paramref name="delta"/> along one axis: -1, 0 or 1. A difference within the tolerance is a rounding error, not a direction.</summary>
+	internal static int Heading(double delta) => Math.Abs(delta) > OrthogonalTolerance ? Math.Sign(delta) : 0;
 
 	/// <summary>A vertical run of some edge, which a horizontal run passing through it hops over.</summary>
 	internal readonly record struct Upright(double X, double Top, double Bottom);

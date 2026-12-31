@@ -564,10 +564,10 @@ internal static class ErSvgRenderer
 			var inLen = Math.Abs(cur.X - prev.X) + Math.Abs(cur.Y - prev.Y);
 			var outLen = Math.Abs(next.X - cur.X) + Math.Abs(next.Y - cur.Y);
 			var r = Math.Min(cornerRadius, Math.Min(inLen, outLen) / 2);
-			var inDx = Math.Sign(cur.X - prev.X);
-			var inDy = Math.Sign(cur.Y - prev.Y);
-			var outDx = Math.Sign(next.X - cur.X);
-			var outDy = Math.Sign(next.Y - cur.Y);
+			var inDx = SvgRenderer.Heading(cur.X - prev.X);
+			var inDy = SvgRenderer.Heading(cur.Y - prev.Y);
+			var outDx = SvgRenderer.Heading(next.X - cur.X);
+			var outDy = SvgRenderer.Heading(next.Y - cur.Y);
 			var straight = inDx == outDx && inDy == outDy;
 			var trim = straight || r < 0.5 ? 0 : r;
 			SvgRenderer.AppendHops(sb, from, new Point(cur.X - (inDx * trim), cur.Y - (inDy * trim)), uprights);
